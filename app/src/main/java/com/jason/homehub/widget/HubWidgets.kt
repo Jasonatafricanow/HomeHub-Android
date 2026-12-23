@@ -668,9 +668,9 @@ class HubHealthWidgetProvider : AppWidgetProvider() {
 }
 
 /**
- * Widget 6: Dedicated vivo X Fold5 exit rotary wheel widget (4x2 OriginOS atomic widget).
- * Circular ring: 马普托 ⇄ 伦敦 ⇄ 西雅图 ⇄ 智能.
- * Tap left/right neighbor slots to spin the wheel left/right, or tap bottom 4 bezel ticks to jump directly.
+ * Widget 6: Dedicated primary device exit rotary wheel widget (2x2).
+ * Circular ring: 区域A ⇄ 区域B ⇄ 区域C ⇄ 智能.
+ * Tap left/right neighbor slots to spin the wheel left/right, or tap center for floating slider.
  */
 class HubXfoldExitWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) {
@@ -744,7 +744,7 @@ class HubXfoldExitWidgetProvider : AppWidgetProvider() {
             val activeName = resolveActiveProxyDeviceName(prefs, snap)
             val curDevIdx = devices.indexOfFirst { it.name == activeName }
             val activeDev = devices.getOrNull(curDevIdx)
-            val curDevLabel = activeDev?.let { ProxyNetworkSnapshot.friendlyDeviceName(it.name) } ?: "XFold5"
+            val curDevLabel = activeDev?.let { ProxyNetworkSnapshot.friendlyDeviceName(it.name) } ?: XFoldExitOption.XFOLD_GROUP_NAME
             views.setTextViewText(R.id.wxf_dev_empty, curDevLabel)
             if (curDevIdx >= 0) {
                 views.setScrollPosition(R.id.wxf_dev_list, (curDevIdx - 1).coerceAtLeast(0))

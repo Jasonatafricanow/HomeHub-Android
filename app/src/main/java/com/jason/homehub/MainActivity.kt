@@ -2474,7 +2474,7 @@ private fun MoreHubScreen(
         MoreEntryCard(
             icon = Icons.Default.Widgets,
             title = "桌面小组件一键添加",
-            subtitle = "直达系统弹窗固定 XFold5 出口转轮、手环健康、任务焦点等组件到桌面",
+            subtitle = "直达系统弹窗固定代理出口转轮、手环健康、任务焦点等组件到桌面",
             enabled = true,
             onClick = onOpenWidgets,
         )

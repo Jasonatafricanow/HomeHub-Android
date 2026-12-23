@@ -173,7 +173,7 @@ private fun ProxyQuickSheetContent(
                     onTestDelays = {
                         scope.launch {
                             testing = true
-                            val groups = listOf("马普托出口", "伦敦出口", "西雅图出口", "智能")
+                            val groups = listOf("区域A出口", "区域B出口", "区域C出口", "智能")
                             runCatching {
                                 coroutineScope { groups.map { g -> async { client.testProxyGroupDelay(g) } }.awaitAll() }
                             }.onSuccess { results ->

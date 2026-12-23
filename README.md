@@ -53,7 +53,7 @@ cp compose.example.yaml compose.local.yaml
 docker compose -f compose.local.yaml up -d
 ```
 
-See [nas-gateway/.env.example](nas-gateway/.env.example) for all gateway variables (`HUB_LAN_ORIGIN`, `HUB_TAILSCALE_ORIGIN`, `HUB_NODE_NAME`, `HUB_ADMIN_CONSOLE_URL`, `HUB_PRIMARY_AGENT_LABEL`, etc.).
+See [nas-gateway/.env.example](nas-gateway/.env.example) for all gateway variables (`HUB_LAN_ORIGIN`, `HUB_TS_ORIGIN`, `HUB_NODE_NAME`, `HUB_ADMIN_CONSOLE_URL`, `HUB_PRIMARY_AGENT_LABEL`, etc.).
 
 Verify the optional fnOS portal package (FPK):
 

@@ -184,7 +184,7 @@ object BandBridgeController {
     }
 
     /**
-     * One-shot real-device verification on vivo X Fold5:
+     * One-shot real-device verification on Android:
      * `AndroidRfcommProbe.probeAndConnect()` -> `MiWearSppSession.authenticate()` -> `fetchBattery()`.
      * Never resets or unbinds the band; reuses the existing 16-byte AuthKey.
      */

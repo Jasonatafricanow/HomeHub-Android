@@ -5,8 +5,8 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * The 4-stop circular rotary wheel for vivo X Fold5's Mihomo exit group (`XFold5`).
- * Order matches the owner's specification: 马普托 ⇄ 伦敦 ⇄ 西雅图 ⇄ 智能.
+ * The 4-stop circular rotary wheel for the primary mobile device's Mihomo exit group (`PrimaryPhone`).
+ * Ships with customizable example group presets: 区域A ⇄ 区域B ⇄ 区域C ⇄ 智能.
  */
 enum class XFoldExitOption(
     val shortLabel: String,
@@ -14,16 +14,16 @@ enum class XFoldExitOption(
     val tagline: String,
     val accentHex: Long,
 ) {
-    MAPUTO("马普托", "马普托出口", "非洲边缘", 0xFFC2492DL),
-    LONDON("伦敦", "伦敦出口", "欧洲直出", 0xFF1F3A6BL),
-    SEATTLE("西雅图", "西雅图出口", "北美西岸", 0xFF2E6B47L),
+    REGION_A("区域A", "区域A出口", "边缘优选", 0xFFC2492DL),
+    REGION_B("区域B", "区域B出口", "欧洲直出", 0xFF1F3A6BL),
+    REGION_C("区域C", "区域C出口", "北美线路", 0xFF2E6B47L),
     SMART("智能", "智能分流", "规则自动", 0xFF6B4C9AL);
 
     fun prev(): XFoldExitOption = entries[(ordinal - 1 + entries.size) % entries.size]
     fun next(): XFoldExitOption = entries[(ordinal + 1) % entries.size]
 
     companion object {
-        const val XFOLD_GROUP_NAME = "XFold5"
+        const val XFOLD_GROUP_NAME = "PrimaryPhone"
 
         fun fromMihomoTargetOrNull(raw: String?): XFoldExitOption? {
             val s = raw?.trim().orEmpty()
@@ -175,7 +175,7 @@ data class ProxyNetworkSnapshot(
     }
 
     /**
-     * Compact subtitle for one of the 4 XFold5 rotary wheel stops (used by both in-app wheel & desktop widget).
+     * Compact subtitle for one of the 4 rotary wheel stops (used by both in-app wheel & desktop widget).
      */
     fun wheelSubtitleFor(option: XFoldExitOption): String {
         val leaf = resolveLeaf(option.mihomoTarget)
@@ -218,7 +218,7 @@ data class ProxyNetworkSnapshot(
     }
 
     /**
-     * Strict, deduplicated list of ALL controllable physical device selector groups (XFold5 first).
+     * Strict, deduplicated list of ALL controllable physical device selector groups (PrimaryPhone first).
      * Drops overly broad `智能分流` / `跟随默认规则` matches and ignores `*-模式` / `*-分流` / `*-测速` helpers,
      * then deduplicates aliases such as `MacBook` vs `设备-MacBook` (preferring canonical order or active rules).
      */
@@ -231,8 +231,8 @@ data class ProxyNetworkSnapshot(
             "iPhone",
         )
         val infraOrder = listOf(
-            "设备-WiFi中继",
-            "设备-ZTE网关",
+            "设备-Repeater",
+            "设备-Router",
         )
         val order = if (includeInfra) personalOrder + infraOrder else personalOrder
         val infraKeys = infraOrder.map { normalizedDeviceKey(it) }.toSet()
@@ -300,7 +300,7 @@ data class ProxyNetworkSnapshot(
             }
         }
         return when (normalizedDeviceKey(clean)) {
-            "xfold5" -> "192.0.2.11"
+            "primaryphone" -> "192.0.2.11"
             "laptop-a" -> "192.0.2.12"
             "macbook" -> "192.0.2.13"
             "minipc-b" -> "192.0.2.14"
@@ -310,7 +310,7 @@ data class ProxyNetworkSnapshot(
     }
 
     /**
-     * LAN device selector groups excluding XFold5 (deduplicated).
+     * LAN device selector groups excluding the primary mobile device (deduplicated).
      */
     fun lanDeviceGroups(includeInfra: Boolean = false): List<ProxyGroupInfo> =
         allDeviceGroups(includeInfra).filter { it.name != XFoldExitOption.XFOLD_GROUP_NAME }
@@ -322,9 +322,9 @@ data class ProxyNetworkSnapshot(
         val priority = listOf(
             "🚀 节点选择",
             "智能",
-            "马普托出口",
-            "伦敦出口",
-            "西雅图出口",
+            "区域A出口",
+            "区域B出口",
+            "区域C出口",
             "指定服务代理",
         )
         return priority.mapNotNull { groupMap[it] }
@@ -336,7 +336,7 @@ data class ProxyNetworkSnapshot(
     fun advancedRoutingGroups(): List<ProxyGroupInfo> {
         val hiddenNames = allDeviceGroups(includeInfra = true).map { it.name }.toSet() +
             primaryRoutingGroups().map { it.name }.toSet() +
-            setOf("GLOBAL", "DIRECT", "REJECT", "COMPATIBLE", "PASS", "XFold5-模式")
+            setOf("GLOBAL", "DIRECT", "REJECT", "COMPATIBLE", "PASS", "PrimaryPhone-模式")
         return groups
             .filter { g -> g.name !in hiddenNames && !g.name.endsWith("-模式") }
             .sortedBy { it.name }
@@ -369,7 +369,7 @@ data class ProxyNetworkSnapshot(
                 return
             }
             // Keep selectable top-level subgroups if this is the main node selector, otherwise flatten wrappers
-            if (groupName == "🚀 节点选择" && depth == 0 && sub.name in setOf("智能", "马普托出口", "伦敦出口", "西雅图出口")) {
+            if (groupName == "🚀 节点选择" && depth == 0 && sub.name in setOf("智能", "区域A出口", "区域B出口", "区域C出口")) {
                 out.add(clean)
                 return
             }
@@ -535,13 +535,13 @@ data class ProxyNetworkSnapshot(
                 .replace(" ", "")
                 .lowercase(Locale.US)
             return when {
-                clean.contains("xfold") -> "xfold5"
+                clean.contains("primaryphone") -> "primaryphone"
                 clean.contains("minipc") -> "minipc-b"
                 clean.contains("laptop") -> "laptop-a"
                 clean.contains("macbook") -> "macbook"
                 clean.contains("iphone") -> "iphone"
-                clean.contains("wifi") || clean.contains("中继") -> "wifi中继"
-                clean.contains("zte") || clean.contains("网关") -> "zte网关"
+                clean.contains("repeater") || clean.contains("中继") -> "repeater"
+                clean.contains("router") || clean.contains("网关") -> "router"
                 else -> clean
             }
         }
@@ -549,15 +549,15 @@ data class ProxyNetworkSnapshot(
         fun friendlyDeviceName(groupName: String): String = when (groupName) {
             "MiniPC-B" -> "MiniPC"
             "设备-MacBook" -> "MacBook"
-            "设备-WiFi中继" -> "WiFi 中继"
-            "设备-ZTE网关" -> "ZTE 网关"
+            "设备-Repeater" -> "WiFi 中继"
+            "设备-Router" -> "主网关"
             else -> groupName.removePrefix("设备-")
         }
 
         fun friendlyExitChip(member: String): String = when (member) {
-            "马普托出口" -> "马普托"
-            "伦敦出口" -> "伦敦"
-            "西雅图出口" -> "西雅图"
+            "区域A出口" -> "区域A"
+            "区域B出口" -> "区域B"
+            "区域C出口" -> "区域C"
             "智能分流" -> "智能"
             "跟随默认规则" -> "默认"
             "DIRECT" -> "直连"
@@ -569,17 +569,17 @@ data class ProxyNetworkSnapshot(
             val clean = nodeName.trim()
             if (clean.isEmpty()) return ""
             return clean
-                .replace("马普托-CDN-QUIC-", "QUIC·")
-                .replace("马普托-经伦敦", "经伦敦·")
-                .replace("西雅图-经伦敦CDN-", "CDN·")
-                .replace("西雅图-CDN-", "CDN·")
-                .replace("伦敦-CDN-", "CDN·")
+                .replace("区域A-QUIC-", "QUIC·")
+                .replace("区域A-中转-", "中转·")
+                .replace("区域C-中转-", "CDN·")
+                .replace("区域C-CDN-", "CDN·")
+                .replace("区域B-CDN-", "CDN·")
                 .replace("边缘", "边缘")
                 .take(14)
         }
 
         fun friendlySourceLabel(ip: String): String = when (ip.trim()) {
-            "192.0.2.11" -> "XFold5 ($ip)"
+            "192.0.2.11" -> "PrimaryPhone ($ip)"
             "192.0.2.12" -> "Laptop-A ($ip)"
             "192.0.2.13" -> "MacBook ($ip)"
             "192.0.2.14" -> "MiniPC-B ($ip)"

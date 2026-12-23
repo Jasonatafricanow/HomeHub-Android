@@ -204,7 +204,7 @@ fun ProxyHubScreen(
     fun testExitDelays() {
         scope.launch {
             busyAction = "delay_xfold"
-            val groupsToProbe = listOf("马普托出口", "伦敦出口", "西雅图出口", "智能")
+            val groupsToProbe = listOf("区域A出口", "区域B出口", "区域C出口", "智能")
             runCatching {
                 coroutineScope {
                     groupsToProbe.map { g ->
@@ -717,7 +717,7 @@ private fun ProxyDevicesTab(
 /**
  * Scheme A (Paper Mechanical + Classic White Thumb):
  * - Compact 138dp vertical combination-lock tumbler to switch ANY deduplicated device.
- * - iOS-style draggable segmented exit slider (Maputo / London / Seattle / Smart, NO arrow icons).
+ * - iOS-style draggable segmented exit slider (Region A / Region B / Region C / Smart, NO arrow icons).
  */
 @Composable
 internal fun ProxyHeroControlCard(

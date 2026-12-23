@@ -37,7 +37,7 @@
                 android:background="@drawable/widget_drum_win"
                 android:gravity="center"
                 android:maxLines="1"
-                android:text="XFold5"
+                android:text="PrimaryPhone"
                 android:textColor="@color/widget_ink"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -134,7 +134,7 @@
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:text="西雅图"
+            android:text="区域C"
             android:textColor="@color/widget_side_text"
             android:textSize="10sp" />
 
@@ -169,7 +169,7 @@
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:text="马普托"
+            android:text="区域A"
             android:textColor="@color/widget_side_text"
             android:textSize="10sp" />
     </LinearLayout>

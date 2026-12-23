@@ -11,7 +11,7 @@ import java.io.OutputStream
 import java.util.UUID
 
 /**
- * Android 15 (vivo X Fold5 / OriginOS 5) Bluetooth Classic RFCOMM Channel 5 probe & [SppTransport].
+ * Android 15 Bluetooth Classic RFCOMM Channel 5 probe & [SppTransport].
  *
  * Safety rule: NEVER resets or unbinds Mi Band 11; reuses the existing 16-byte AuthKey.
  * Before connecting on the phone, stop NAS `miband-ble-daemon.service` so only one host holds
