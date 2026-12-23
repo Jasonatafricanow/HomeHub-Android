@@ -1,0 +1,361 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Stage 2B: Mi Band 11 BT Classic SPPv2 Bridge + CompanionDeviceManager keep-alive -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
+
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <!-- Android Health Connect (Mi Band 11 dual-copy sync, schemaVersion 2) -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.WRITE_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.WRITE_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.WRITE_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_HYDRATION" />
+    <uses-permission android:name="android.permission.health.WRITE_HYDRATION" />
+    <uses-permission android:name="android.permission.health.READ_NUTRITION" />
+    <uses-permission android:name="android.permission.health.WRITE_NUTRITION" />
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_HEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_HEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_BASAL_METABOLIC_RATE" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_MINDFULNESS_SESSION" />
+    <uses-permission android:name="android.permission.health.WRITE_MINDFULNESS_SESSION" />
+
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.HomeHub"
+        android:usesCleartextTraffic="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Custom scheme deep links: zhongshu://health, zhongshu://workbench, etc. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="zhongshu" />
+                <data android:scheme="homehub" />
+            </intent-filter>
+            <!-- Tailscale HTTPS bridge & unified health/nutrition URLs -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="${hubTailscaleHost}"
+                    android:pathPrefix="/open" />
+                <data
+                    android:scheme="https"
+                    android:host="${hubTailscaleHost}"
+                    android:pathPrefix="/app/health" />
+                <data
+                    android:scheme="https"
+                    android:host="${hubTailscaleHost}"
+                    android:pathPrefix="/app/nutrition" />
+            </intent-filter>
+            <!-- Zhongshu unified gateway (:8780) jump & unified health/nutrition URLs -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="http"
+                    android:host="${hubTailscaleIp}"
+                    android:port="8780"
+                    android:pathPrefix="/_hub/open" />
+                <data
+                    android:scheme="http"
+                    android:host="${hubLanHost}"
+                    android:port="8780"
+                    android:pathPrefix="/_hub/open" />
+                <data
+                    android:scheme="http"
+                    android:host="${hubTailscaleIp}"
+                    android:port="8780"
+                    android:pathPrefix="/app/health" />
+                <data
+                    android:scheme="http"
+                    android:host="${hubLanHost}"
+                    android:port="8780"
+                    android:pathPrefix="/app/health" />
+                <data
+                    android:scheme="http"
+                    android:host="${hubTailscaleIp}"
+                    android:port="8780"
+                    android:pathPrefix="/app/nutrition" />
+                <data
+                    android:scheme="http"
+                    android:host="${hubLanHost}"
+                    android:port="8780"
+                    android:pathPrefix="/app/nutrition" />
+            </intent-filter>
+            <!-- fnOS gateway (:8001) unified health/nutrition URLs -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="${hubTailscaleIp}"
+                    android:port="8001"
+                    android:pathPrefix="/app/health" />
+                <data
+                    android:scheme="https"
+                    android:host="${hubLanHost}"
+                    android:port="8001"
+                    android:pathPrefix="/app/health" />
+                <data
+                    android:scheme="https"
+                    android:host="${hubTailscaleIp}"
+                    android:port="8001"
+                    android:pathPrefix="/app/nutrition" />
+                <data
+                    android:scheme="https"
+                    android:host="${hubLanHost}"
+                    android:port="8001"
+                    android:pathPrefix="/app/nutrition" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+            <!-- Pro-sports Garmin .FIT / .GPX share-to-Zhongshu ingestion -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/xml" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/xml" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Android 14+ / 15 Health Connect permission usage entry -->
+        <activity-alias
+            android:name=".ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name=".ui.QuickAddActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.HomeHub.Dialog"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
+        <activity
+            android:name=".ui.ProxyQuickSheetActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.HomeHub.Dialog" />
+
+        <!-- Quick Settings Tiles -->
+        <service
+            android:name=".tile.HubQuickAddTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_quick_add"
+            android:label="@string/tile_quick_add"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_SERVICE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tile.HubProxyTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_proxy"
+            android:label="@string/tile_proxy_mode"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_SERVICE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tile.HubReviewTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_review"
+            android:label="@string/tile_review"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_SERVICE" />
+            </intent-filter>
+        </service>
+
+        <!-- Scrollable RemoteViews Service -->
+        <service
+            android:name=".widget.HubWidgetListService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <!-- Stage 2B: Mi Band 11 SPPv2 Foreground Service (connectedDevice + on-demand workout GPS) -->
+        <service
+            android:name=".band.BandBridgeService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|location" />
+
+        <!-- Stage 2B: CompanionDeviceManager OS-level keep-alive & presence wakeup (Android 12–15) -->
+        <service
+            android:name=".band.BandCompanionDeviceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
+            <intent-filter>
+                <action android:name="android.companion.CompanionDeviceService" />
+            </intent-filter>
+        </service>
+
+        <!-- Stage 2B: Minimal phone -> Mi Band 11 wrist notification forwarder -->
+        <service
+            android:name=".band.BandNotificationListenerService"
+            android:exported="true"
+            android:label="中枢手环通知转发"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Retired overlapping 4x2 Command & 2x2 Dual widgets; streamlined to 4 complementary widgets -->
+
+        <!-- Internal non-exported receiver for all custom state-mutating widget PendingIntent actions -->
+        <receiver
+            android:name=".widget.HubWidgetActionReceiver"
+            android:exported="false" />
+
+        <!-- Widget 1: 紧凑待办 2x1 (NOW + next preview + quick add) -->
+        <receiver
+            android:name=".widget.HubCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_2x1_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_hub_2x1_info" />
+        </receiver>
+
+        <!-- Widget 4: 任务焦点 2x3 (1:1 WorkBench 2x3 vertical scrollable NOW + Next card) -->
+        <receiver
+            android:name=".widget.HubFocus2x3WidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_2x3_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_hub_2x3_info" />
+        </receiver>
+
+        <!-- Widget 5: 手环与健康 4x2 (band live stats + Home/Away/Driving + 1-tap +1 water + timeline) -->
+        <receiver
+            android:name=".widget.HubHealthWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_health_4x2_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_hub_health_4x2_info" />
+        </receiver>
+
+        <!-- Widget 6: Proxy exit switcher 2x2 -->
+        <receiver
+            android:name=".widget.HubXfoldExitWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_xfold_exit_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_hub_xfold_exit_info" />
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

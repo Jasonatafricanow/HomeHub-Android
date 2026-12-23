@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">中枢</string>
+    <string name="tile_quick_add">快速记入</string>
+    <string name="tile_proxy_mode">代理模式</string>
+    <string name="tile_review">待办验收</string>
+    <string name="widget_4x2_name">中枢 · 指挥台 (4x2)</string>
+    <string name="widget_4x2_desc">顶部状态一览 + 滚动显示待验收交付物、待答复提问与今日焦点</string>
+    <string name="widget_2x2_name">中枢 · 快捷双控 (2x2)</string>
+    <string name="widget_2x2_desc">待验收数、代理报错状态、一键切换旁路代理模式与常用入口</string>
+    <string name="widget_2x1_name">中枢 · 紧凑待办 (2x1)</string>
+    <string name="widget_2x1_desc">一眼查看当前 NOW 与下一条可做待办，右侧一键完成与快记</string>
+    <string name="widget_2x3_name">中枢 · 今日待办 (2x3)</string>
+    <string name="widget_2x3_desc">精简为我的 Todo：NOW 焦点与可做清单，支持拉宽</string>
+    <string name="widget_health_4x2_name">中枢 · 手环与健康 (4x2)</string>
+    <string name="widget_health_4x2_desc">实时显示手环电量、状态、步数心率睡眠、一键喝水与最新行为轴</string>
+    <string name="widget_xfold_exit_name">中枢 · 代理切换 (2x2)</string>
+    <string name="widget_xfold_exit_desc">上方上下滑选设备，下方点选切四档出口（自动断开旧连接）</string>
+    <string name="shortcut_review">待办验收</string>
+    <string name="shortcut_quick_add">快速记入</string>
+    <string name="shortcut_agent">代理对话</string>
+    <string name="shortcut_health">健康检视台</string>
+    <string name="shortcut_proxy">旁路代理</string>
+</resources>

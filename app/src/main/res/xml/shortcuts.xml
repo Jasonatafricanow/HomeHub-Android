@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_add"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_quick_add"
+        android:shortcutShortLabel="@string/shortcut_quick_add">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.jason.homehub"
+            android:targetClass="com.jason.homehub.ui.QuickAddActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_review"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_review"
+        android:shortcutShortLabel="@string/shortcut_review">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.jason.homehub"
+            android:targetClass="com.jason.homehub.MainActivity">
+            <extra android:name="open_tab" android:value="workbench" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_agent"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_review"
+        android:shortcutShortLabel="@string/shortcut_agent">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.jason.homehub"
+            android:targetClass="com.jason.homehub.MainActivity">
+            <extra android:name="open_tab" android:value="agent" />
+            <extra android:name="open_sub" android:value="chat" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_proxy"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_proxy"
+        android:shortcutShortLabel="@string/shortcut_proxy">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.jason.homehub"
+            android:targetClass="com.jason.homehub.MainActivity">
+            <extra android:name="open_tab" android:value="proxy" />
+        </intent>
+    </shortcut>
+</shortcuts>

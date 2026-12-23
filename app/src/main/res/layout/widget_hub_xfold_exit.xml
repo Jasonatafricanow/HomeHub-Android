@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wxf_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <!-- Top row: Vertical device combination-lock tumbler + top-right (delay beside refresh, mode below) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:gravity="top"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_drum_bg"
+            android:padding="3dp">
+
+            <ListView
+                android:id="@+id/wxf_dev_list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="2dp"
+                android:scrollbars="none" />
+
+            <TextView
+                android:id="@+id/wxf_dev_empty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_drum_win"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="XFold5"
+                android:textColor="@color/widget_ink"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="end"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/wxf_delay"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="@color/widget_ok"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/wxf_btn_refresh"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:background="@drawable/widget_btn_subtle"
+                    android:gravity="center"
+                    android:text="↻"
+                    android:textColor="@color/widget_ink"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/wxf_mode_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="bottom|end"
+                android:maxLines="1"
+                android:paddingBottom="2dp"
+                android:text="规则"
+                android:textColor="@color/widget_navy"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Slim node / status line (no delay here; tap opens floating full slider + speed test) -->
+    <LinearLayout
+        android:id="@+id/wxf_header_open"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="2dp">
+
+        <TextView
+            android:id="@+id/wxf_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="智能分流"
+            android:textColor="@color/widget_muted"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- Bottom: Clean 3-slot tap exit bar (NO delay inside wheel; tap left/right to switch, tap center for floating slider) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_drum_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="3dp">
+
+        <TextView
+            android:id="@+id/wxf_slot_prev"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.82"
+            android:alpha="0.58"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="西雅图"
+            android:textColor="@color/widget_side_text"
+            android:textSize="10sp" />
+
+        <LinearLayout
+            android:id="@+id/wxf_slot_center"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.36"
+            android:background="@drawable/widget_drum_win"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="4dp">
+
+            <TextView
+                android:id="@+id/wxf_center_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="● 智能"
+                android:textColor="@color/widget_ink"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/wxf_slot_next"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.82"
+            android:alpha="0.58"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="马普托"
+            android:textColor="@color/widget_side_text"
+            android:textSize="10sp" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,35 @@
+# Example Docker Compose configuration for HomeHub NAS Gateway (:8780).
+# Copy `.env.example` to `.env`, set host paths and origins, then run:
+#   docker compose -f compose.example.yaml up -d --build
+
+services:
+  homehub-gateway:
+    build: .
+    image: homehub-gateway:latest
+    container_name: homehub-gateway
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      HUB_LISTEN_HOST: "${HUB_LISTEN_HOST:-0.0.0.0}"
+      HUB_LISTEN_PORT: "${HUB_LISTEN_PORT:-8780}"
+      HUB_NODE_NAME: "${HUB_NODE_NAME:-homehub-nas}"
+      HUB_PIWEB_ENV_FILE: "/run/secrets/piweb.env"
+      HUB_MIHOMO_CFG_FILE: "/run/secrets/mihomo-config.yaml"
+      HUB_FLUXDOWN_ENV_FILE: "/run/secrets/fluxdown.env"
+      HUB_MIND_RUNTIME_ENV_FILE: "/run/secrets/mind-runtime.env"
+      HUB_MIBAND_ENV_FILE: "/run/secrets/miband.env"
+      HUB_HEALTH_AUTH_SECRET_FILE: "/run/secrets/health-gateway.secret"
+    volumes:
+      - "${HUB_PIWEB_ENV_HOST:-/data/homehub/secrets/piweb.env}:/run/secrets/piweb.env:ro"
+      - "${HUB_MIHOMO_CFG_HOST:-/data/homehub/mihomo/config.yaml}:/run/secrets/mihomo-config.yaml:ro"
+      - "${HUB_FLUXDOWN_ENV_HOST:-/data/homehub/secrets/fluxdown.env}:/run/secrets/fluxdown.env:ro"
+      - "${HUB_MIND_RUNTIME_ENV_HOST:-/data/homehub/secrets/mind-runtime.env}:/run/secrets/mind-runtime.env:ro"
+      - "${HUB_MIBAND_ENV_HOST:-/data/homehub/secrets/miband.env}:/run/secrets/miband.env:ro"
+      - "${HUB_HEALTH_SECRET_HOST:-/data/homehub/secrets/health-gateway.secret}:/run/secrets/health-gateway.secret:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8780/_hub/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3

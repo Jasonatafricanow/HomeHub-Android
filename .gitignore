@@ -1,0 +1,14 @@
+.gradle/
+.idea/
+.kotlin/
+local.properties
+app/build/
+build/
+*.iml
+*.keystore
+*.jks
+*.apk
+
+__pycache__/
+*.pyc
+nas-gateway/portal/dist/

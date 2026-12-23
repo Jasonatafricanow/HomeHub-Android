@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="zh-CN" data-gateway="zhongshu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>中枢 · HomeHub 统一门户</title>
+<style>
+  :root {
+    --bg: #F8F7F3;
+    --card: #FFFFFF;
+    --soft: #F1EFE8;
+    --ink: #1D1D1C;
+    --muted: #7D786E;
+    --line: #E2DED3;
+    --navy: #1F3A6B;
+    --navy-soft: #E7EDF7;
+    --vermilion: #C2492D;
+    --vermilion-soft: #F6E5DE;
+    --ok: #2E6B47;
+    --ok-soft: #E6F2EB;
+    --shadow: 0 2px 10px rgba(29, 29, 28, 0.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141311;
+      --card: #1E1D1A;
+      --soft: #282622;
+      --ink: #F2EFE9;
+      --muted: #A7A196;
+      --line: #34312C;
+      --navy: #7CA6E8;
+      --navy-soft: #202B3D;
+      --vermilion: #E57A62;
+      --vermilion-soft: #38221D;
+      --ok: #5BC27A;
+      --ok-soft: #1B3023;
+      --shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141311;
+    --card: #1E1D1A;
+    --soft: #282622;
+    --ink: #F2EFE9;
+    --muted: #A7A196;
+    --line: #34312C;
+    --navy: #7CA6E8;
+    --navy-soft: #202B3D;
+    --vermilion: #E57A62;
+    --vermilion-soft: #38221D;
+    --ok: #5BC27A;
+    --ok-soft: #1B3023;
+    --shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans SC", sans-serif;
+    line-height: 1.5;
+    min-height: 100dvh;
+  }
+  .wrap {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 20px 16px 40px;
+  }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .seal {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--navy);
+    color: #fff;
+    font-weight: 700;
+    font-size: 18px;
+    display: grid;
+    place-items: center;
+    letter-spacing: 0.5px;
+    flex-shrink: 0;
+  }
+  :root[data-theme="dark"] .seal { color: #141311; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .seal { color: #141311; }
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  .brand .sub {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink);
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: border-color .15s, background .15s;
+  }
+  .btn:hover { border-color: var(--navy); }
+  .btn-primary {
+    background: var(--navy);
+    border-color: var(--navy);
+    color: #fff;
+  }
+  :root[data-theme="dark"] .btn-primary { color: #141311; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .btn-primary { color: #141311; }
+  }
+  .btn-danger {
+    color: var(--vermilion);
+    border-color: color-mix(in srgb, var(--vermilion) 40%, var(--line));
+  }
+  .section {
+    margin-top: 22px;
+  }
+  .sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .sec-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .pill {
+    font-size: 11.5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--soft);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    font-weight: 600;
+  }
+  .pill-ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+  .pill-alert { background: var(--vermilion-soft); color: var(--vermilion); border-color: transparent; }
+
+  .decision-banner {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .decision-banner.alert {
+    background: var(--vermilion-soft);
+    border-color: color-mix(in srgb, var(--vermilion) 42%, transparent);
+  }
+  .decision-copy h2 {
+    margin: 0 0 3px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .decision-copy p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .decision-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .app-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: 14px;
+    box-shadow: var(--shadow);
+    text-decoration: none;
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: transform .12s, border-color .15s;
+  }
+  .app-card:hover {
+    border-color: var(--navy);
+    transform: translateY(-1px);
+  }
+  .app-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .app-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: var(--navy-soft);
+    color: var(--navy);
+    font-weight: 700;
+    font-size: 14px;
+    display: grid;
+    place-items: center;
+  }
+  .app-path {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .app-name {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0;
+  }
+  .app-desc {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 0;
+  }
+  .app-sublinks {
+    display: flex;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 4px;
+    font-size: 11.5px;
+  }
+  .app-sublinks a {
+    color: var(--navy);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .app-sublinks a:hover { text-decoration: underline; }
+
+  .svc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 8px;
+  }
+  .svc-item {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--muted);
+  }
+  .dot.ok { background: var(--ok); }
+  .dot.down { background: var(--vermilion); }
+  .svc-meta { min-width: 0; flex: 1; }
+  .svc-name {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .svc-port {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .empty-note {
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  footer {
+    margin-top: 28px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .hidden { display: none !important; }
+  :root[data-gateway="fnos"] [data-gateway-only="zhongshu"] { display: none !important; }
+  .gw-note {
+    margin-top: 12px;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 11px 14px;
+    font-size: 12.5px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <div class="seal" aria-hidden="true">枢</div>
+      <div>
+        <h1>中枢 · HomeHub</h1>
+        <div class="sub" id="origin-label">统一门户 · 兼容飞牛网关与中枢网关</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="theme-btn" type="button">切换深浅</button>
+      <button class="btn" id="refresh-btn" type="button">刷新状态</button>
+      <button class="btn btn-danger hidden" id="logout-btn" type="button">退出登录</button>
+    </div>
+  </header>
+
+  <section class="section" aria-label="待拍板入口">
+    <div class="decision-banner" id="decision-banner">
+      <div class="decision-copy">
+        <h2 id="decision-title">此刻待拍板</h2>
+        <p id="decision-sub">汇总工作台待审批、待答复、待验收与对话控制台交互确认。</p>
+      </div>
+      <div class="decision-links">
+        <a class="btn btn-primary" href="/app/workbench/">进入工作台拍板</a>
+        <a class="btn" href="/app/piweb/chat">打开对话控制台</a>
+        <a class="btn" href="/app/piweb/manage?tab=overview">专员总览</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-label="应用启动网格">
+    <div class="sec-head">
+      <h2 class="sec-title">应用启动网格</h2>
+      <span class="pill" id="app-count-pill">8 项核心服务</span>
+    </div>
+    <div class="grid">
+      <a class="app-card" href="/app/workbench/">
+        <div class="app-top">
+          <div class="app-badge">工</div>
+          <span class="app-path">/app/workbench/</span>
+        </div>
+        <h3 class="app-name">工作台</h3>
+        <p class="app-desc">今日焦点 NOW、待验收交付物、审批队列与日历时间线。</p>
+      </a>
+
+      <div class="app-card" style="cursor:default">
+        <div class="app-top">
+          <div class="app-badge">话</div>
+          <span class="app-path">/app/piweb/</span>
+        </div>
+        <h3 class="app-name">对话控制台</h3>
+        <p class="app-desc">实时会话、交互确认卡、模型用量、专员总览与保险柜管理。</p>
+        <div class="app-sublinks">
+          <a href="/app/piweb/chat">实时对话 →</a>
+          <a href="/app/piweb/manage?tab=overview">管理总览 →</a>
+        </div>
+      </div>
+
+      <a class="app-card" id="health-app-card" href="/app/health/" data-zhongshu-href="/app/health/" data-fnos-href="/app/nutrition/">
+        <div class="app-top">
+          <div class="app-badge">健</div>
+          <span class="app-path" id="health-app-path">/app/health/</span>
+        </div>
+        <h3 class="app-name">家庭健康</h3>
+        <p class="app-desc">手环生理指标、专业运动轨迹、饮食代谢与健康档案。</p>
+      </a>
+
+      <a class="app-card" href="/app/proxypanel/">
+        <div class="app-top">
+          <div class="app-badge">网</div>
+          <span class="app-path">/app/proxypanel/</span>
+        </div>
+        <h3 class="app-name">旁路代理</h3>
+        <p class="app-desc">策略组切换、节点测延迟、活跃连接排查与分流规则。</p>
+      </a>
+
+      <a class="app-card" data-gateway-only="zhongshu" data-app-prefix="/app/desktop" href="/app/desktop/vnc.html?path=app/desktop/websockify&amp;autoconnect=1&amp;resize=scale">
+        <div class="app-top">
+          <div class="app-badge">桌</div>
+          <span class="app-path">/app/desktop/</span>
+        </div>
+        <h3 class="app-name">家里桌面</h3>
+        <p class="app-desc">浏览器 noVNC 远程桌面接管与可视化操作环境。</p>
+      </a>
+
+      <a class="app-card" data-gateway-only="zhongshu" data-app-prefix="/app/fluxdown" href="/app/fluxdown/">
+        <div class="app-top">
+          <div class="app-badge">下</div>
+          <span class="app-path">/app/fluxdown/</span>
+        </div>
+        <h3 class="app-name">下载中心</h3>
+        <p class="app-desc">NAS 下载队列、磁力与离线任务管理。</p>
+      </a>
+
+      <a class="app-card" data-gateway-only="zhongshu" data-app-prefix="/ow" href="/ow/agent/">
+        <div class="app-top">
+          <div class="app-badge">观</div>
+          <span class="app-path">/ow/agent/</span>
+        </div>
+        <h3 class="app-name">MR 观察窗</h3>
+        <p class="app-desc">心智运行时轨迹、瞬时状态与记忆脉络只读观察窗。</p>
+      </a>
+
+      <a class="app-card" data-gateway-only="zhongshu" data-app-prefix="/app/atlas-me" href="/app/atlas-me/">
+        <div class="app-top">
+          <div class="app-badge">图</div>
+          <span class="app-path">/app/atlas-me/</span>
+        </div>
+        <h3 class="app-name">记忆图谱</h3>
+        <p class="app-desc">MR-Mem 长期记忆关系网络与时间轴检索。</p>
+      </a>
+    </div>
+    <div class="gw-note hidden" id="fnos-gw-note">
+      <span>当前经飞牛网关 (:8001) 访问，仅展示飞牛已挂载服务；家里桌面、下载中心、MR 观察窗与记忆图谱需经中枢网关 (:8780) 打开。</span>
+      <a class="btn" id="fnos-to-hub-link" href="http://hub.local:8780/" rel="noopener">前往中枢网关 (:8780) →</a>
+    </div>
+  </section>
+
+  <section class="section" aria-label="13 项服务状态灯">
+    <div class="sec-head">
+      <h2 class="sec-title">13 项服务状态灯</h2>
+      <span class="pill" id="svc-summary">检测中…</span>
+    </div>
+    <div id="svc-container" class="svc-grid"></div>
+  </section>
+
+  <footer>
+    <span>HomeHub 统一门户 · 暖纸 / 暖墨双模</span>
+    <span id="sync-stamp">就绪</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var THEME_KEY = "homehub_portal_theme";
+  var root = document.documentElement;
+  var themeBtn = document.getElementById("theme-btn");
+  var refreshBtn = document.getElementById("refresh-btn");
+  var logoutBtn = document.getElementById("logout-btn");
+  var originLabel = document.getElementById("origin-label");
+  var svcSummary = document.getElementById("svc-summary");
+  var svcContainer = document.getElementById("svc-container");
+  var syncStamp = document.getElementById("sync-stamp");
+  var decisionBanner = document.getElementById("decision-banner");
+  var decisionTitle = document.getElementById("decision-title");
+  var decisionSub = document.getElementById("decision-sub");
+  var appCountPill = document.getElementById("app-count-pill");
+  var healthCard = document.getElementById("health-app-card");
+  var healthPath = document.getElementById("health-app-path");
+  var fnosGwNote = document.getElementById("fnos-gw-note");
+  var fnosToHubLink = document.getElementById("fnos-to-hub-link");
+  var zhongshuOnlyCards = Array.prototype.slice.call(document.querySelectorAll('[data-gateway-only="zhongshu"]'));
+
+  function applyGatewayMode(mode, apps) {
+    var isFnos = mode === "fnos";
+    root.setAttribute("data-gateway", isFnos ? "fnos" : "zhongshu");
+    if (healthCard) {
+      var targetHref = isFnos ? "/app/nutrition/" : "/app/health/";
+      healthCard.setAttribute("href", targetHref);
+      if (healthPath) healthPath.textContent = targetHref;
+    }
+    var appSet = Array.isArray(apps) ? apps : null;
+    var visibleCount = 4;
+    zhongshuOnlyCards.forEach(function (card) {
+      var pref = card.getAttribute("data-app-prefix") || "";
+      var allow = !isFnos && (!appSet || appSet.indexOf(pref) !== -1);
+      card.classList.toggle("hidden", !allow);
+      if (allow) visibleCount += 1;
+    });
+    if (appCountPill) {
+      appCountPill.textContent = isFnos ? (visibleCount + " 项飞牛已挂载服务") : (visibleCount + " 项核心服务");
+    }
+    if (fnosGwNote) {
+      fnosGwNote.classList.toggle("hidden", !isFnos);
+    }
+    if (fnosToHubLink && location.hostname) {
+      fnosToHubLink.setAttribute("href", "http://" + location.hostname + ":8780/");
+    }
+    if (location.host) {
+      originLabel.textContent = isFnos
+        ? ("飞牛网关 " + location.host + " · 仅展示飞牛已挂载服务")
+        : ("中枢网关 " + location.host + " · 全量能力已就绪");
+    }
+  }
+
+  var initialGateway = (
+    root.getAttribute("data-gateway") === "fnos" ||
+    location.pathname.indexOf("/app/homehub-portal") === 0 ||
+    location.port === "8001"
+  ) ? "fnos" : "zhongshu";
+  applyGatewayMode(initialGateway);
+
+  var urlTheme = (new URLSearchParams(location.search).get("theme") || "").toLowerCase();
+  var forcedTheme = (urlTheme === "light" || urlTheme === "dark") ? urlTheme : "";
+
+  function savedMode() {
+    var saved = localStorage.getItem(THEME_KEY);
+    return (saved === "light" || saved === "dark") ? saved : "system";
+  }
+
+  function applyTheme(mode, persist) {
+    if (persist) {
+      if (mode === "light" || mode === "dark") localStorage.setItem(THEME_KEY, mode);
+      else localStorage.removeItem(THEME_KEY);
+    }
+    if (mode === "light" || mode === "dark") {
+      root.setAttribute("data-theme", mode);
+    } else {
+      root.removeAttribute("data-theme");
+    }
+    var labels = { system: "主题：跟随系统", light: "主题：暖纸浅色", dark: "主题：暖墨深色" };
+    themeBtn.textContent = labels[mode] || labels.system;
+  }
+
+  applyTheme(forcedTheme || savedMode(), false);
+  themeBtn.addEventListener("click", function () {
+    forcedTheme = "";
+    var cur = savedMode();
+    var next = cur === "system" ? "light" : (cur === "light" ? "dark" : "system");
+    applyTheme(next, true);
+  });
+
+  function fetchJson(url, timeoutMs) {
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs || 4500) : null;
+    return fetch(url, {
+      credentials: "same-origin",
+      headers: { "Accept": "application/json" },
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (res) {
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function renderServices(services) {
+    svcContainer.innerHTML = "";
+    var onlineCount = 0;
+    services.forEach(function (s) {
+      if (s.online) onlineCount += 1;
+      var card = document.createElement("div");
+      card.className = "svc-item";
+      var dot = document.createElement("span");
+      dot.className = "dot " + (s.online ? "ok" : "down");
+      var meta = document.createElement("div");
+      meta.className = "svc-meta";
+      var name = document.createElement("div");
+      name.className = "svc-name";
+      name.textContent = s.label || s.id;
+      var port = document.createElement("div");
+      port.className = "svc-port";
+      port.textContent = ":" + s.port + (s.online ? " · " + (s.latency_ms || 0) + "ms" : " · 离线");
+      meta.appendChild(name);
+      meta.appendChild(port);
+      card.appendChild(dot);
+      card.appendChild(meta);
+      svcContainer.appendChild(card);
+    });
+    svcSummary.textContent = onlineCount + "/" + services.length + " 在线";
+    svcSummary.className = "pill " + (onlineCount === services.length ? "pill-ok" : "pill-alert");
+  }
+
+  function localSystemApiUrl() {
+    var rel = location.pathname.replace(/\/index\.html$/i, "").replace(/\/+$/, "");
+    return (rel ? rel : "") + "/api/system";
+  }
+
+  function loadServices() {
+    svcSummary.textContent = "探针检测中…";
+    svcSummary.className = "pill";
+    var primary = root.getAttribute("data-gateway") === "fnos"
+      ? fetchJson(localSystemApiUrl(), 5000)
+      : fetchJson("/_hub/system", 5000).catch(function () { return fetchJson(localSystemApiUrl(), 5000); });
+    return primary
+      .then(function (data) {
+        if (data && Array.isArray(data.services) && data.services.length > 0) {
+          renderServices(data.services);
+          return;
+        }
+        throw new Error("empty");
+      })
+      .catch(function () {
+        svcSummary.textContent = "探针不可用";
+        svcSummary.className = "pill";
+        svcContainer.innerHTML = '<div class="empty-note">当前入口未暴露 /_hub/system 探针接口；应用启动网格仍可正常使用。</div>';
+      });
+  }
+
+  function loadDecisions() {
+    return fetchJson("/app/workbench/api/mobile/hub", 4000)
+      .then(function (raw) {
+        var today = raw && raw.today ? raw.today : raw;
+        var c = today && today.counts ? today.counts : null;
+        if (!c) return;
+        var appr = c.pending_approvals || 0;
+        var hum = c.pending_human_actions || 0;
+        var dlv = c.pending_deliverables || 0;
+        var total = appr + hum + dlv;
+        if (total > 0) {
+          decisionBanner.classList.add("alert");
+          decisionTitle.textContent = "此刻待拍板 · " + total + " 项";
+          decisionSub.textContent = "待审批 " + appr + " · 待答复 " + hum + " · 待验收 " + dlv + "（进入工作台或对话控制台立即处理）";
+        } else {
+          decisionBanner.classList.remove("alert");
+          decisionTitle.textContent = "此刻待拍板 · 已清零";
+          decisionSub.textContent = "工作台当前无待审批、待答复或待验收事项。";
+        }
+      })
+      .catch(function () {
+        // Silent graceful fallback when opened via fnOS without direct API session
+      });
+  }
+
+  function detectGatewayLogout() {
+    fetchJson("/_hub/info", 2500)
+      .then(function (info) {
+        if (info && info.ok) {
+          logoutBtn.classList.remove("hidden");
+          applyGatewayMode("zhongshu", info.apps);
+        } else {
+          logoutBtn.classList.add("hidden");
+          applyGatewayMode("fnos");
+        }
+      })
+      .catch(function () {
+        logoutBtn.classList.add("hidden");
+        applyGatewayMode("fnos");
+      });
+  }
+
+  logoutBtn.addEventListener("click", function () {
+    logoutBtn.disabled = true;
+    logoutBtn.textContent = "退出中…";
+    fetch("/_hub/logout", { method: "POST", credentials: "same-origin" })
+      .catch(function () {})
+      .finally(function () {
+        location.reload();
+      });
+  });
+
+  function refreshAll() {
+    var now = new Date();
+    var hh = String(now.getHours()).padStart(2, "0");
+    var mm = String(now.getMinutes()).padStart(2, "0");
+    var ss = String(now.getSeconds()).padStart(2, "0");
+    Promise.all([loadServices(), loadDecisions()]).finally(function () {
+      syncStamp.textContent = "上次刷新 " + hh + ":" + mm + ":" + ss;
+    });
+  }
+
+  refreshBtn.addEventListener("click", refreshAll);
+  detectGatewayLogout();
+  refreshAll();
+})();
+</script>
+</body>
+</html>

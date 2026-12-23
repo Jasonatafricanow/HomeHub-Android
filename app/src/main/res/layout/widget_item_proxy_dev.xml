@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wxf_dev_item"
+    android:layout_width="match_parent"
+    android:layout_height="24dp"
+    android:ellipsize="end"
+    android:gravity="center"
+    android:maxLines="1"
+    android:paddingHorizontal="4dp"
+    android:text="XFold5"
+    android:textColor="@color/widget_ink"
+    android:textSize="10.5sp" />
