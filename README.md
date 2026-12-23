@@ -12,7 +12,11 @@ English | [简体中文](README.zh-CN.md) · Web companion: **[home-console](htt
 Self-hosting AI agents, a task workbench, a proxy router, health telemetry, and remote desktops quickly fractures on mobile into half a dozen broken LAN bookmarks, separate logins, and clunky phone browsers. **HomeHub** puts a single authenticated Python gateway (`nas-gateway/`) in front of all services and pairs it with a warm-paper / warm-ink Jetpack Compose Android app featuring native SSE agent chat, QR challenge auth (`v1.5.21`), interactive approval & noVNC takeover cards, Health Connect + BLE wearable sync, and 4 home-screen widgets.
 
 <p align="center">
-  <img src="docs/images/homehub-android-architecture.svg" alt="Fragmented mobile bookmarks vs HomeHub Android and Unified NAS Gateway" width="960">
+  <img src="docs/images/homehub-gateway-demo.gif" alt="HomeHub Unified Gateway live demo: Warm Paper and Warm Ink QR challenge login and 13-service Unified Portal" width="880">
+</p>
+
+<p align="center">
+  <img src="docs/images/homehub-android-architecture.svg" alt="Fragmented mobile bookmarks vs HomeHub Android and Unified NAS Gateway" width="880">
 </p>
 
 ## Why HomeHub
@@ -75,11 +79,10 @@ Run unit tests and gateway tests:
 pytest nas-gateway/
 ```
 
-## Security & Privacy Design
+## Engineering Docs & Security Boundaries
 
-- **Zero hardcoded credentials or private infrastructure**: Hosts, IPs, tokens, and data paths are injected via Gradle properties, in-app settings, or git-ignored `.env` files.
-- **Single-token session isolation**: `nas-gateway` validates the Owner Token, issues an `HttpOnly; SameSite=Lax` cookie with brute-force rate limiting, enforces RFC 1918 / Tailscale / loopback client boundaries, and injects downstream tokens server-side.
-- **Strict deep-link & URL sanitization**: Rejects `javascript:` / `file:` schemes, strips `..` traversal segments, and confines embedded WebView navigation to verified gateway origins.
+- **[Architecture, Security Model & Honest Boundaries](docs/ARCHITECTURE_AND_BOUNDARIES.md)** — QR challenge-response protocol (`v1.3.4`), LAN ↔ Tailscale failover state machine, single-token `HttpOnly` cookie isolation, deep-link sanitization, CI verification matrix, and explicit open boundaries.
+- **[Gateway Environment Template](nas-gateway/.env.example)** — full list of configurable service origins, labels, and secret mount paths.
 
 ## License
 

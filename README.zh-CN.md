@@ -12,7 +12,11 @@
 在 NAS / 家庭服务器上同时部署多个 AI 智能体、任务工作台、旁路代理、健康数据服务与远程桌面后，手机端最容易沦为一堆跨网即失效的书签、重复登录和难用的小屏网页。**HomeHub** 用单一认证网关（`nas-gateway/`）统一收口，并配套暖纸/暖墨双主题的 Jetpack Compose 原生客户端，把实时对话、扫码登录、审批接管、noVNC 远程桌面、手环蓝牙/Health Connect 同步与 4 款桌面小组件融为一体。
 
 <p align="center">
-  <img src="docs/images/homehub-android-architecture.svg" alt="零散手机书签与 HomeHub Android + 统一中枢网关对比" width="960">
+  <img src="docs/images/homehub-gateway-demo.gif" alt="HomeHub 统一中枢网关实机演示：暖纸与暖墨扫码挑战登录与 13 项服务统一门户" width="880">
+</p>
+
+<p align="center">
+  <img src="docs/images/homehub-android-architecture.svg" alt="零散手机书签与 HomeHub Android + 统一中枢网关对比" width="880">
 </p>
 
 ## 核心优势
@@ -73,11 +77,10 @@ python nas-gateway/portal/build_fpk.py --verify
 pytest nas-gateway/
 ```
 
-## 安全与隐私设计
+## 进阶工程文档与安全边界
 
-- **零硬编码个人环境信息**：真实域名、IP、令牌、数据卷路径均通过 Gradle 属性、应用内设置或 `.env`（已忽略提交）注入。
-- **单令牌网关会话隔离**：`nas-gateway` 校验管理员令牌后下发 `HttpOnly; SameSite=Lax` Cookie 并开启防爆破限流，限制仅允许 RFC 1918 / Tailscale / 回环来源访问，下游密钥仅在服务端注入。
-- **严格的深链与 URL 校验**：拦截 `javascript:` / `file:` 等危险协议、清除 `..` 路径穿越段，并将内嵌 WebView 导航严格限制在已验证的网关源内。
+- **[系统架构、安全模型与坦诚工程边界](docs/ARCHITECTURE_AND_BOUNDARIES.md)** — 扫码挑战协议（`gateway 1.3.4`）、局域网 ↔ Tailscale 容灾状态机、单令牌 `HttpOnly` 会话隔离、深链校验、CI 测试矩阵与当前公开边界。
+- **[网关环境变量模板](nas-gateway/.env.example)** — 全部可配置的服务地址、标签与凭据挂载路径。
 
 ## 开源协议
 
