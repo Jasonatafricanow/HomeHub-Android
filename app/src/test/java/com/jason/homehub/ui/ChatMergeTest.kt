@@ -133,8 +133,8 @@ class ChatMergeTest {
     fun formatChatTimeHhmm_usesSystemLocalTimezone() {
         val prev = TimeZone.getDefault()
         try {
-            val zone = ZoneId.of("UTC+02:00")
-            TimeZone.setDefault(TimeZone.getTimeZone(zone)) // UTC+2
+            val zone = ZoneId.of("Etc/GMT-2") // fixed UTC+2 (IANA Etc sign convention)
+            TimeZone.setDefault(TimeZone.getTimeZone("Etc/GMT-2"))
             val today = LocalDate.now(zone)
             val instToday = today.atTime(8, 15).atZone(ZoneId.of("UTC")).toInstant()
             val expectedToday = instToday.atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))
