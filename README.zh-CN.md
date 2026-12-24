@@ -5,7 +5,7 @@
 [![Android](https://img.shields.io/badge/Android-Jetpack%20Compose%20%C2%B7%20API%2026%2B-3DDC84)](app/build.gradle.kts)
 [![Version](https://img.shields.io/badge/Version-v1.5.21-0A66C2)](app/build.gradle.kts)
 
-[English](README.md) | 简体中文 · Web 控制台搭档：**[home-console](https://github.com/Jasonatafricanow/home-console)**
+[English](README.md) | 简体中文 · Web 控制台搭档：**[home-console](https://github.com/Jasonatafricanow/home-console)** · [llms.txt](llms.txt)
 
 **面向自托管个人 AI 系统栈的原生 Android 中枢客户端 + 单入口反向代理网关（`nas-gateway/`）——一把管理员令牌、手机扫码授权桌面登录（`v1.5.21`）、局域网 ↔ Tailscale 自动容灾，下游密钥绝不暴露给移动端 WebView。**
 

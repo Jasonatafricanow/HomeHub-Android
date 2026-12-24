@@ -5,7 +5,7 @@
 [![Android](https://img.shields.io/badge/Android-Jetpack%20Compose%20%C2%B7%20API%2026%2B-3DDC84)](app/build.gradle.kts)
 [![Version](https://img.shields.io/badge/Version-v1.5.21-0A66C2)](app/build.gradle.kts)
 
-English | [简体中文](README.zh-CN.md) · Web companion: **[home-console](https://github.com/Jasonatafricanow/home-console)**
+English | [简体中文](README.zh-CN.md) · Web companion: **[home-console](https://github.com/Jasonatafricanow/home-console)** · [llms.txt](llms.txt)
 
 **One native Android hub + single-entry reverse-proxy gateway (`nas-gateway/`) for your entire self-hosted personal AI stack — one Owner Token, QR login, automatic LAN ↔ Tailscale failover, and zero backend secrets exposed to mobile WebViews.**
 

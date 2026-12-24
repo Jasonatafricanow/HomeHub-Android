@@ -1,0 +1,62 @@
+# HomeHub-Android
+
+> Native Jetpack Compose Android hub (`app/`, `v1.5.21`) and single-entry Python reverse-proxy gateway (`nas-gateway/`, `v1.3.4`) for a self-hosted personal AI stack — one Owner Token, CameraX QR challenge login, automatic LAN ↔ Tailscale failover, and zero backend secrets exposed to mobile WebViews.
+
+HomeHub-Android sits at **L4 (Surfaces, Gateways & Cognitive Apps)** in the `Jasonatafricanow` 5-layer personal AI stack, serving as the mobile client and unified reverse proxy alongside web companion [home-console](https://github.com/Jasonatafricanow/home-console). Both `app/` and `nas-gateway/` build and unit-test standalone offline; at runtime `nas-gateway` verifies the Owner Token against `Agent-WorkBench` (`/api/mobile/today`) and proxies self-hosted NAS services (`Agent-WorkBench`, `home-console`, `Mind-Runtime` Observation Window, `Atlas`, `Nutrition-Tracker-MCP`, `miband11-personal-terminal`, Mihomo, FluxDown, noVNC).
+
+**Non-Goals**: Not a public-Internet reverse proxy or WAF (`ALLOWED_NETS` enforces RFC 1918 LAN, Tailscale CGNAT/ULA, and loopback only); not a state authority for tasks, memory, or cognition; never ships hardcoded personal hostnames, tailnet domains, tokens, or release signing keystores; no headless instrumented CI for physical CameraX, BLE/SPPv2, or Health Connect hardware.
+
+## Core Invariants & Surfaces
+
+- **Dual-component architecture**: `app/` (5-Tab Jetpack Compose client: Workbench, Agent SSE, Proxy, Architecture, More; Android API 26–35) paired with `nas-gateway/` (pure-Python stdlib single-port `:8780` reverse proxy + fnOS FPK portal in `nas-gateway/portal/`).
+- **Single Owner Token + CameraX QR challenge auth (`v1.5.21` / `gateway 1.3.4`)**: Desktop initiates `POST /_hub/qr/start` (120s TTL, 256 active-challenge cap, per-IP rate limits, `HttpOnly` claim cookie `zhongshu_qr_claim` scoped to `Path=/_hub/qr`); Android scans via CameraX + ZXing, reviews `/_hub/qr/info`, and approves via `POST /_hub/qr/confirm` so desktop `GET /_hub/qr/poll` mints a session without typing the Owner Token.
+- **Zero backend secrets in WebViews**: Downstream service credentials load exclusively server-side from `/run/secrets/*` or `.env` and are injected by `nas-gateway/gateway.py`; browsers and WebViews receive only an `HttpOnly; SameSite=Lax` cookie (`zhongshu_sid`).
+- **Automatic LAN ↔ Tailscale failover**: `ChatClient`, `HubGatewayClient`, and `HubWebPane` probe the primary LAN origin first and fail over transparently to Tailscale while preserving SSE keep-alive chat state without duplicating messages.
+- **Parameterized App Links & strict deep-link confinement**: `app/build.gradle.kts` injects `HUB_TAILSCALE_HOST`, `HUB_TAILSCALE_IP`, and `HUB_LAN_HOST` via Gradle `manifestPlaceholders` (RFC 5737 / example defaults); `HubDeepLink.kt` allowlists `zhongshu://`, `homehub://`, `/open/*`, and `/_hub/open/*`, rejecting `javascript:`, `file:`, and `..` path traversal.
+- **4 Home-Screen Widgets & Edge Sync**: Today Focus (`2x3`), Compact Todo (`2x1`), Band & Health (`4x2`), and Proxy Exit Wheel (`2x2`), plus `HealthConnectSyncWorker` incremental sync and byte-exact MiWear Protobuf2 BLE/SPPv2 bridging (`dev.miband11.bridge`, `BandLocalRawVault`, `BandRadioPowerPolicy`).
+
+## Reading Guide (Start Here by Question)
+
+**Authority Order**: `app/` & `nas-gateway/` source code -> JVM & `pytest` test suites + `.github/workflows/ci.yml` -> `docs/ARCHITECTURE_AND_BOUNDARIES.md` -> `AGENTS.md` -> `README.md`.
+
+- Want the trust model, QR challenge sequence, failover flow, and honest boundaries? -> Read [docs/ARCHITECTURE_AND_BOUNDARIES.md](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/docs/ARCHITECTURE_AND_BOUNDARIES.md).
+- Want to modify reverse-proxy routing, cookie isolation, or `/_hub/qr/*` auth? -> Read [nas-gateway/gateway.py](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/nas-gateway/gateway.py) and [nas-gateway/test_gateway_open.py](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/nas-gateway/test_gateway_open.py).
+- Want to understand Android build placeholders, dependencies, or permissions? -> Read [app/build.gradle.kts](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/app/build.gradle.kts) and [app/src/main/AndroidManifest.xml](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/app/src/main/AndroidManifest.xml).
+- Want to trace deep-link sanitization, LAN ↔ Tailscale failover, or SSE chat? -> Read [HubDeepLink.kt](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/app/src/main/java/com/jason/homehub/data/HubDeepLink.kt), [HubGatewayClient.kt](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/app/src/main/java/com/jason/homehub/data/HubGatewayClient.kt), and [ChatClient.kt](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/app/src/main/java/com/jason/homehub/data/ChatClient.kt).
+- Want to inspect wearable SPPv2/BLE framing, Health Connect sync, or fnOS FPK packaging? -> Read [MiWearProto.kt](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/app/src/main/java/dev/miband11/bridge/MiWearProto.kt), [HealthConnectSyncWorker.kt](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/app/src/main/java/com/jason/homehub/health/HealthConnectSyncWorker.kt), and [nas-gateway/portal/build_fpk.py](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/nas-gateway/portal/build_fpk.py).
+
+**Do-Not-Confuse / Traps**:
+- This repo spans **two independent toolchains** (Kotlin/Gradle Android app in `app/` + Python stdlib gateway/FPK in `nas-gateway/`); always verify both sides.
+- `buildTypes.release` defaults to debug signing so contributors can compile without private keystores; never commit real `tail*.ts.net` hostnames, API keys, or private PEM blocks (blocked by CI secret guard).
+- UI strings are currently Chinese-first (`zh-CN`), and proxy wheel presets in `ProxyModels.kt` are neutral examples meant to be customized per Mihomo setup.
+
+## Quickstart & Verification
+
+```bash
+# Android JVM unit tests (23 Kotlin test suites)
+./gradlew testDebugUnitTest --no-daemon
+
+# Unified NAS Gateway tests (26 auth/QR/deep-link tests) + fnOS FPK verification
+pytest nas-gateway/ -q
+python nas-gateway/portal/build_fpk.py --verify
+
+# Parameterized Android release build (override RFC 5737 / example host placeholders)
+./gradlew assembleRelease \
+  -PHUB_TAILSCALE_HOST=my-nas.example.ts.net \
+  -PHUB_TAILSCALE_IP=198.51.100.10 \
+  -PHUB_LAN_HOST=203.0.113.10
+```
+
+## Documentation
+
+- [README (English)](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/README.md): Product overview, 5-tab client features, widgets, and quick start.
+- [Architecture, Security Model & Honest Boundaries](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/docs/ARCHITECTURE_AND_BOUNDARIES.md): End-to-end trust boundary, QR challenge protocol, failover state machine, verification matrix, and open limits.
+- [Agent & Contributor Rules (AGENTS.md)](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/AGENTS.md): Hard invariants, placeholder hygiene, and verification gates.
+- [Gateway Environment Template](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/nas-gateway/.env.example): All configurable LAN/Tailscale origins, backend targets, labels, and `/run/secrets/*` mount paths.
+- [CI Workflow](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/.github/workflows/ci.yml): Automated Python gateway, FPK, secret-guard, and Android JVM unit-test jobs.
+
+## Optional
+
+- [README (简体中文)](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/README.zh-CN.md): Chinese product overview and setup guide.
+- [Gateway Docker Compose Template](https://github.com/Jasonatafricanow/HomeHub-Android/blob/main/nas-gateway/compose.example.yaml): Example containerized gateway deployment.
+- [Portfolio Master Guide (Jasonatafricanow)](https://github.com/Jasonatafricanow/Jasonatafricanow/blob/main/llms.txt): Cross-repository L0–L4 stack map and authority invariants.
