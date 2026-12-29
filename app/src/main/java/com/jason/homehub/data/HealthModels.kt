@@ -329,6 +329,7 @@ data class NutritionMealData(
     val weightG: Int? = null,
     val createdAtMs: Long = 0L,
     val revision: Int = 0,
+    val eatenAtMs: Long = 0L,
 ) {
     companion object {
         fun fromJson(obj: JSONObject?): NutritionMealData? {
@@ -355,6 +356,11 @@ data class NutritionMealData(
                 weightG = obj.optNullableInt("weightG"),
                 createdAtMs = (obj.optNullableLong("createdAtMs") ?: 0L).coerceAtLeast(0L),
                 revision = obj.optNullableInt("revision") ?: 0,
+                eatenAtMs = (
+                    obj.optNullableLong("eatenAtMs")
+                        ?: obj.optNullableLong("consumedAtMs")
+                        ?: 0L
+                    ).coerceAtLeast(0L),
             )
         }
     }

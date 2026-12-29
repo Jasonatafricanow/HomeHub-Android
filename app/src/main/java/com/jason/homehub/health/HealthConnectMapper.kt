@@ -32,6 +32,7 @@ import com.jason.homehub.data.HeartRateBucketData
 import com.jason.homehub.data.HrvSampleData
 import com.jason.homehub.data.ManualHealthSample
 import com.jason.homehub.data.MindfulnessSessionData
+import com.jason.homehub.data.NutritionMealData
 import com.jason.homehub.data.SleepSessionData
 import com.jason.homehub.data.SleepStagePoint
 import com.jason.homehub.data.WorkoutSessionData
@@ -613,20 +614,33 @@ object HealthConnectMapper {
         now: Instant,
     ): List<Record> {
         if (export.nutritionMeals.isNotEmpty()) {
+            val slotFallbackCounts = mutableMapOf<Pair<LocalDate, Int>, Int>()
             return buildList {
                 for (meal in export.nutritionMeals) {
                     if (meal.kcal !in 1..100_000) continue
                     val mealType = mapMealType(meal.slot)
                     val parsedDate = runCatching { LocalDate.parse(meal.date) }.getOrNull()
-                    val rawStart = when {
-                        meal.createdAtMs > 1_700_000_000_000L -> Instant.ofEpochMilli(meal.createdAtMs)
-                        parsedDate != null -> parsedDate.atTime(defaultHourForMeal(mealType), 0).atZone(zoneId).toInstant()
-                        else -> now.minusSeconds(60)
+                    val slotKey = parsedDate?.let { it to mealType }
+                    val fallbackIdx = slotKey?.let { slotFallbackCounts[it] ?: 0 } ?: 0
+                    val start = resolveNutritionMealStartTime(
+                        meal = meal,
+                        mealType = mealType,
+                        parsedDate = parsedDate,
+                        zoneId = zoneId,
+                        now = now,
+                        slotFallbackIndex = fallbackIdx,
+                    )
+                    if (slotKey != null && meal.eatenAtMs <= 1_700_000_000_000L) {
+                        val usedCreated = meal.createdAtMs > 1_700_000_000_000L &&
+                            Instant.ofEpochMilli(meal.createdAtMs).atZone(zoneId).let { z ->
+                                z.toLocalDate() == parsedDate && isPlausibleCreatedHourForMealSlot(mealType, z.hour)
+                            }
+                        if (!usedCreated) {
+                            slotFallbackCounts[slotKey] = fallbackIdx + 1
+                        }
                     }
-                    val start = if (rawStart.isAfter(now.minusSeconds(60))) now.minusSeconds(60) else rawStart
                     val end = start.plusSeconds(60)
-                    val version = export.serverTimeMs.takeIf { it > 0L }?.let { maxOf(it, meal.createdAtMs) }
-                        ?: meal.createdAtMs.coerceAtLeast(1L)
+                    val version = maxOf(export.serverTimeMs, meal.eatenAtMs, meal.createdAtMs, 1L)
                     add(
                         NutritionRecord(
                             startTime = start,
@@ -667,7 +681,12 @@ object HealthConnectMapper {
                     .toInstant()
                 val rawStart = if (idx == 0 && diet.lastMealTsSec > 1_700_000_000L) {
                     val lastInstant = Instant.ofEpochSecond(diet.lastMealTsSec)
-                    if (lastInstant.atZone(zoneId).toLocalDate() == parsedDate) lastInstant else defaultStart
+                    val lastZoned = lastInstant.atZone(zoneId)
+                    if (lastZoned.toLocalDate() == parsedDate && isPlausibleCreatedHourForMealSlot(mealType, lastZoned.hour)) {
+                        lastInstant
+                    } else {
+                        defaultStart
+                    }
                 } else {
                     defaultStart
                 }
@@ -879,6 +898,45 @@ object HealthConnectMapper {
         else -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_OTHER
     }
 
+    internal fun isPlausibleCreatedHourForMealSlot(mealType: Int, hour: Int): Boolean = when (mealType) {
+        MealType.MEAL_TYPE_BREAKFAST -> hour in 4..11
+        else -> true
+    }
+
+    internal fun resolveNutritionMealStartTime(
+        meal: NutritionMealData,
+        mealType: Int,
+        parsedDate: LocalDate?,
+        zoneId: ZoneId,
+        now: Instant,
+        slotFallbackIndex: Int = 0,
+    ): Instant {
+        val fallbackStart = parsedDate?.let { d ->
+            val minuteOffset = slotFallbackIndex.coerceIn(0, 58)
+            d.atTime(defaultHourForMeal(mealType), minuteOffset).atZone(zoneId).toInstant()
+        } ?: now.minusSeconds(60)
+
+        val rawStart = when {
+            meal.eatenAtMs > 1_700_000_000_000L -> Instant.ofEpochMilli(meal.eatenAtMs)
+            meal.createdAtMs > 1_700_000_000_000L -> {
+                val createdInstant = Instant.ofEpochMilli(meal.createdAtMs)
+                if (parsedDate == null) {
+                    createdInstant
+                } else {
+                    val createdZoned = createdInstant.atZone(zoneId)
+                    val sameDay = createdZoned.toLocalDate() == parsedDate
+                    if (sameDay && isPlausibleCreatedHourForMealSlot(mealType, createdZoned.hour)) {
+                        createdInstant
+                    } else {
+                        fallbackStart
+                    }
+                }
+            }
+            else -> fallbackStart
+        }
+        return if (rawStart.isAfter(now.minusSeconds(60))) now.minusSeconds(60) else rawStart
+    }
+
     private fun defaultHourForMeal(mealType: Int): Int = when (mealType) {
         MealType.MEAL_TYPE_BREAKFAST -> 8
         MealType.MEAL_TYPE_LUNCH -> 12
@@ -886,11 +944,18 @@ object HealthConnectMapper {
         else -> 15
     }
 
-    private fun mapMealType(slot: String): Int = when {
-        slot.contains("早") -> MealType.MEAL_TYPE_BREAKFAST
-        slot.contains("午") || slot.contains("中") -> MealType.MEAL_TYPE_LUNCH
-        slot.contains("晚") -> MealType.MEAL_TYPE_DINNER
-        slot.contains("加") || slot.contains("宵") || slot.contains("零食") -> MealType.MEAL_TYPE_SNACK
-        else -> MealType.MEAL_TYPE_UNKNOWN
+    internal fun mapMealType(slot: String): Int {
+        val clean = slot.trim()
+        val lower = clean.lowercase(Locale.ROOT)
+        return when {
+            clean.contains("早") || lower.contains("breakfast") -> MealType.MEAL_TYPE_BREAKFAST
+            clean.contains("下午茶") -> MealType.MEAL_TYPE_SNACK
+            clean.contains("午") || clean.contains("中") || lower.contains("lunch") -> MealType.MEAL_TYPE_LUNCH
+            clean.contains("晚") || lower.contains("dinner") || lower.contains("supper") -> MealType.MEAL_TYPE_DINNER
+            clean.contains("加") || clean.contains("宵") || clean.contains("零食") ||
+                clean.contains("点心") || clean.contains("练前") || clean.contains("练后") ||
+                lower.contains("snack") -> MealType.MEAL_TYPE_SNACK
+            else -> MealType.MEAL_TYPE_UNKNOWN
+        }
     }
 }

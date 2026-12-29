@@ -7,9 +7,12 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import android.os.Message
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -31,12 +34,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.jason.homehub.data.HubGatewayClient
@@ -299,6 +308,70 @@ internal class WebAuthRecoveryGate(
     }
 }
 
+internal const val SOFT_REFRESH_JS =
+    "(function(){try{if(typeof window.refreshAll==='function'){window.refreshAll();return 'soft';}}catch(e){}return 'reload';})();"
+
+internal fun shouldFallbackToFullReload(jsEvalResult: String?): Boolean {
+    val clean = jsEvalResult?.trim()?.trim('"')?.trim('\'') ?: return true
+    return clean != "soft"
+}
+
+internal fun isDestructiveJsConfirm(message: String): Boolean {
+    val lower = message.lowercase()
+    return listOf("删除", "移除", "扔掉", "清空", "作废", "撤销", "delete", "remove", "discard").any {
+        lower.contains(it)
+    }
+}
+
+internal fun shouldUseNumericJsPromptKeyboard(message: String, defaultValue: String): Boolean {
+    val trimmedDefault = defaultValue.trim()
+    if (trimmedDefault.isNotEmpty()) {
+        if (trimmedDefault.contains('-') && trimmedDefault.count { it == '-' } >= 2) return false
+        val parsed = trimmedDefault.toDoubleOrNull()
+        return parsed != null && parsed.isFinite()
+    }
+    val lower = message.lowercase()
+    val hasTextCue = listOf("日期", "时间", "方式", "说明", "症状", "名称", "备注", "yyyy-mm-dd").any {
+        lower.contains(it)
+    }
+    if (hasTextCue) return false
+    return listOf("克", "克重", "份量", "kg", "kcal", "bpm", "ml", "分钟").any { lower.contains(it) }
+}
+
+private sealed interface WebJsDialogState {
+    val message: String
+
+    fun cancelSafely()
+
+    data class Alert(
+        override val message: String,
+        val result: JsResult,
+    ) : WebJsDialogState {
+        override fun cancelSafely() {
+            runCatching { result.cancel() }
+        }
+    }
+
+    data class Confirm(
+        override val message: String,
+        val result: JsResult,
+    ) : WebJsDialogState {
+        override fun cancelSafely() {
+            runCatching { result.cancel() }
+        }
+    }
+
+    data class Prompt(
+        override val message: String,
+        val defaultValue: String,
+        val result: JsPromptResult,
+    ) : WebJsDialogState {
+        override fun cancelSafely() {
+            runCatching { result.cancel() }
+        }
+    }
+}
+
 class HubWebController {
     @Volatile
     private var attachedView: WebView? = null
@@ -317,6 +390,25 @@ class HubWebController {
         val wv = attachedView ?: return
         wv.post {
             runCatching { wv.evaluateJavascript(script, null) }
+        }
+    }
+
+    /**
+     * Triggers an in-page `window.refreshAll()` when available so the active member, tab, scroll
+     * position, and Leaflet viewport stay intact; falls back to `WebView.reload()` otherwise.
+     */
+    fun softRefreshOrReload() {
+        val wv = attachedView ?: return
+        wv.post {
+            runCatching {
+                wv.evaluateJavascript(SOFT_REFRESH_JS) { result ->
+                    if (shouldFallbackToFullReload(result)) {
+                        runCatching { wv.reload() }
+                    }
+                }
+            }.onFailure {
+                runCatching { wv.reload() }
+            }
         }
     }
 
@@ -361,6 +453,7 @@ fun HubWebPane(
     client: HubGatewayClient,
     overrideUrl: String = "",
     reloadSignal: Int = 0,
+    isVisible: Boolean = true,
     compactWorkbenchDetail: Boolean = false,
     hideWorkbenchMast: Boolean = false,
     forceLightPaperProxy: Boolean = false,
@@ -398,9 +491,19 @@ fun HubWebPane(
     var renderProcessDead by remember { mutableStateOf(false) }
     var lastLoadedUrl by remember { mutableStateOf("") }
     var lastReloadSignal by remember { mutableIntStateOf(reloadSignal) }
+    var activeJsDialog by remember { mutableStateOf<WebJsDialogState?>(null) }
+    var jsPromptInput by remember { mutableStateOf("") }
+    val latestIsVisible by rememberUpdatedState(isVisible)
+
+    fun dismissJsDialogSafely() {
+        val pending = activeJsDialog ?: return
+        activeJsDialog = null
+        pending.cancelSafely()
+    }
 
     fun destroyWebViewSafely(wv: WebView?) {
         if (wv == null) return
+        dismissJsDialogSafely()
         controller?.detach(wv)
         runCatching {
             wv.stopLoading()
@@ -409,6 +512,13 @@ fun HubWebPane(
             wv.removeAllViews()
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.destroy()
+        }
+    }
+
+    LaunchedEffect(isVisible) {
+        if (!isVisible) {
+            dismissJsDialogSafely()
+            webViewRef?.clearFocus()
         }
     }
 
@@ -621,18 +731,26 @@ fun HubWebPane(
         injectNativeEnhancements(wv, isDark)
     }
 
-    BackHandler(enabled = canGoBack) {
+    BackHandler(enabled = isVisible && canGoBack) {
         webViewRef?.goBack()
     }
 
     Column(modifier = modifier.fillMaxSize()) {
         if (loading || progress in 1..99) {
-            LinearProgressIndicator(
-                progress = { if (progress in 1..99) progress / 100f else 0.3f },
-                color = NavyAccent,
-                trackColor = LineColor,
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-            )
+            if (progress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    color = NavyAccent,
+                    trackColor = LineColor,
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                )
+            } else {
+                LinearProgressIndicator(
+                    color = NavyAccent,
+                    trackColor = LineColor,
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                )
+            }
         }
 
         if (pageError != null) {
@@ -666,6 +784,12 @@ fun HubWebPane(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
+                            visibility = if (latestIsVisible) View.VISIBLE else View.INVISIBLE
+                            importantForAccessibility = if (latestIsVisible) {
+                                View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                            } else {
+                                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            }
                             setBackgroundColor(webBgArgb)
                             val cm = CookieManager.getInstance()
                             cm.setAcceptCookie(true)
@@ -725,12 +849,77 @@ fun HubWebPane(
                                     if (newProgress >= 100) loading = false
                                 }
 
+                                override fun onJsAlert(
+                                    view: WebView?,
+                                    url: String?,
+                                    message: String?,
+                                    result: JsResult?,
+                                ): Boolean {
+                                    if (result == null) return false
+                                    if (!latestIsVisible) {
+                                        runCatching { result.cancel() }
+                                        return true
+                                    }
+                                    dismissJsDialogSafely()
+                                    activeJsDialog = WebJsDialogState.Alert(
+                                        message = message.orEmpty().ifBlank { "提示" },
+                                        result = result,
+                                    )
+                                    return true
+                                }
+
+                                override fun onJsConfirm(
+                                    view: WebView?,
+                                    url: String?,
+                                    message: String?,
+                                    result: JsResult?,
+                                ): Boolean {
+                                    if (result == null) return false
+                                    if (!latestIsVisible) {
+                                        runCatching { result.cancel() }
+                                        return true
+                                    }
+                                    dismissJsDialogSafely()
+                                    activeJsDialog = WebJsDialogState.Confirm(
+                                        message = message.orEmpty().ifBlank { "确认执行此操作？" },
+                                        result = result,
+                                    )
+                                    return true
+                                }
+
+                                override fun onJsPrompt(
+                                    view: WebView?,
+                                    url: String?,
+                                    message: String?,
+                                    defaultValue: String?,
+                                    result: JsPromptResult?,
+                                ): Boolean {
+                                    if (result == null) return false
+                                    if (!latestIsVisible) {
+                                        runCatching { result.cancel() }
+                                        return true
+                                    }
+                                    dismissJsDialogSafely()
+                                    val defVal = defaultValue.orEmpty()
+                                    jsPromptInput = defVal
+                                    activeJsDialog = WebJsDialogState.Prompt(
+                                        message = message.orEmpty().ifBlank { "请输入内容" },
+                                        defaultValue = defVal,
+                                        result = result,
+                                    )
+                                    return true
+                                }
+
                                 override fun onShowFileChooser(
                                     webView: WebView?,
                                     filePathCallback: ValueCallback<Array<Uri>>?,
                                     fileChooserParams: FileChooserParams?,
                                 ): Boolean {
                                     val cb = filePathCallback ?: return false
+                                    if (!latestIsVisible) {
+                                        runCatching { cb.onReceiveValue(null) }
+                                        return true
+                                    }
                                     val handler = onRequestFileChooser ?: return false
                                     handler(cb)
                                     return true
@@ -983,6 +1172,16 @@ fun HubWebPane(
                     update = { view ->
                         webViewRef = view
                         controller?.attach(view)
+                        val targetVis = if (isVisible) View.VISIBLE else View.INVISIBLE
+                        if (view.visibility != targetVis) {
+                            view.visibility = targetVis
+                            view.importantForAccessibility = if (isVisible) {
+                                View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                            } else {
+                                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            }
+                            if (!isVisible) view.clearFocus()
+                        }
                         view.setBackgroundColor(webBgArgb)
                         if (view.settings.supportZoom() != zoomEnabled) {
                             view.settings.setSupportZoom(zoomEnabled)
@@ -1038,6 +1237,126 @@ fun HubWebPane(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    val dialog = activeJsDialog
+    if (isVisible && dialog != null) {
+        when (dialog) {
+            is WebJsDialogState.Alert -> {
+                AlertDialog(
+                    onDismissRequest = {
+                        activeJsDialog = null
+                        runCatching { dialog.result.confirm() }
+                    },
+                    containerColor = CardBg,
+                    titleContentColor = InkColor,
+                    textContentColor = InkColor,
+                    title = { Text("提示", style = MaterialTheme.typography.titleMedium) },
+                    text = { Text(dialog.message, style = MaterialTheme.typography.bodyMedium) },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                activeJsDialog = null
+                                runCatching { dialog.result.confirm() }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavyAccent,
+                                contentColor = OnAccentColor,
+                            ),
+                        ) { Text("知道了") }
+                    },
+                )
+            }
+            is WebJsDialogState.Confirm -> {
+                val destructive = isDestructiveJsConfirm(dialog.message)
+                AlertDialog(
+                    onDismissRequest = {
+                        activeJsDialog = null
+                        dialog.cancelSafely()
+                    },
+                    containerColor = CardBg,
+                    titleContentColor = InkColor,
+                    textContentColor = InkColor,
+                    title = {
+                        Text(
+                            if (destructive) "确认删除或变更" else "确认操作",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    },
+                    text = { Text(dialog.message, style = MaterialTheme.typography.bodyMedium) },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                activeJsDialog = null
+                                dialog.cancelSafely()
+                            },
+                        ) { Text("取消", color = MutedColor) }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                activeJsDialog = null
+                                runCatching { dialog.result.confirm() }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (destructive) VermilionMark else NavyAccent,
+                                contentColor = OnAccentColor,
+                            ),
+                        ) { Text(if (destructive) "确认" else "确定") }
+                    },
+                )
+            }
+            is WebJsDialogState.Prompt -> {
+                val numeric = remember(dialog.message, dialog.defaultValue) {
+                    shouldUseNumericJsPromptKeyboard(dialog.message, dialog.defaultValue)
+                }
+                AlertDialog(
+                    onDismissRequest = {
+                        activeJsDialog = null
+                        dialog.cancelSafely()
+                    },
+                    containerColor = CardBg,
+                    titleContentColor = InkColor,
+                    textContentColor = InkColor,
+                    title = { Text("编辑内容", style = MaterialTheme.typography.titleMedium) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(dialog.message, style = MaterialTheme.typography.bodyMedium)
+                            OutlinedTextField(
+                                value = jsPromptInput,
+                                onValueChange = { jsPromptInput = it },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                activeJsDialog = null
+                                dialog.cancelSafely()
+                            },
+                        ) { Text("取消", color = MutedColor) }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                val value = jsPromptInput
+                                activeJsDialog = null
+                                runCatching { dialog.result.confirm(value) }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavyAccent,
+                                contentColor = OnAccentColor,
+                            ),
+                        ) { Text("保存") }
+                    },
+                )
             }
         }
     }

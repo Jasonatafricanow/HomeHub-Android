@@ -159,6 +159,7 @@ import com.jason.homehub.ui.DesktopVncSheet
 import com.jason.homehub.ui.GmConsolePane
 import com.jason.homehub.ui.HomeHubTheme
 import com.jason.homehub.ui.HubThemeMode
+import com.jason.homehub.ui.HubWebController
 import com.jason.homehub.ui.HubWebPane
 import com.jason.homehub.ui.InkColor
 import com.jason.homehub.ui.LineColor
@@ -657,6 +658,8 @@ private fun HomeHubRoot(
     var agentError by remember { mutableStateOf<String?>(null) }
     var archError by remember { mutableStateOf<String?>(null) }
     var webReloadTick by remember { mutableIntStateOf(0) }
+    val healthWebController = remember { HubWebController() }
+    var healthReloadTick by remember { mutableIntStateOf(0) }
     var diagAckAtMs by remember { mutableStateOf(prefs.diagAckAtMs) }
     var fluxdownUrl by remember { mutableStateOf(prefs.fluxdownUrl) }
     var showSettings by remember { mutableStateOf(!prefs.hasCredentials()) }
@@ -1137,7 +1140,9 @@ private fun HomeHubRoot(
                 activeTabName = HubTab.MORE.name
                 moreSubName = MoreSub.HEALTH.name
                 openedTaskId = null
-                if (alreadyHealth) webReloadTick += 1
+                if (alreadyHealth && prefs.hasCredentials()) {
+                    healthWebController.softRefreshOrReload()
+                }
             }
             "atlas" -> {
                 activeTabName = HubTab.MORE.name
@@ -1264,6 +1269,15 @@ private fun HomeHubRoot(
     LaunchedEffect(inNativeChatTab) {
         if (inNativeChatTab) chatKeepAliveMounted = true
     }
+    val inHealthWebTab = activeTab == HubTab.MORE && moreSub == MoreSub.HEALTH && prefs.hasCredentials()
+    var healthKeepAliveMounted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(inHealthWebTab, prefs.hasCredentials()) {
+        if (!prefs.hasCredentials()) {
+            healthKeepAliveMounted = false
+        } else if (inHealthWebTab) {
+            healthKeepAliveMounted = true
+        }
+    }
     val activeDesktopOverlay = desktopViewerTarget
 
     val topTitle = when {
@@ -1378,11 +1392,18 @@ private fun HomeHubRoot(
                         }
                     }
                     val reloadCustomFluxdown = activeTab == HubTab.MORE && moreSub == MoreSub.FLUXDOWN && fluxdownUrl.isNotBlank()
+                    val directWebRefresh = reloadCustomFluxdown || inHealthWebTab
                     IconButton(
-                        onClick = { if (reloadCustomFluxdown) webReloadTick += 1 else refreshAll() },
-                        enabled = reloadCustomFluxdown || !loading,
+                        onClick = {
+                            when {
+                                reloadCustomFluxdown -> webReloadTick += 1
+                                inHealthWebTab -> healthWebController.softRefreshOrReload()
+                                else -> refreshAll()
+                            }
+                        },
+                        enabled = directWebRefresh || !loading,
                     ) {
-                        if (loading && !reloadCustomFluxdown) {
+                        if (loading && !directWebRefresh) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = NavyAccent)
                         } else {
                             Icon(Icons.Default.Refresh, contentDescription = "刷新", tint = InkColor)
@@ -1585,7 +1606,30 @@ private fun HomeHubRoot(
                     }
                 }
 
-                if (!inNativeChatTab) {
+                // Keep Health WebView mounted once visited so switching tabs / sub-pages never cold-reloads all Health APIs or resets map/member state
+                if (prefs.hasCredentials() && (healthKeepAliveMounted || inHealthWebTab)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(if (inHealthWebTab) 2f else 0f)
+                            .graphicsLayer { alpha = if (inHealthWebTab) 1f else 0f },
+                    ) {
+                        Surface(color = PaperBg, modifier = Modifier.fillMaxSize()) {
+                            HubWebPane(
+                                path = "/app/health/",
+                                prefs = prefs,
+                                client = client,
+                                reloadSignal = healthReloadTick,
+                                isVisible = inHealthWebTab,
+                                controller = healthWebController,
+                                onRequestFileChooser = onRequestFileChooser,
+                                onCrossAppNavigate = ::handleCrossAppPath,
+                            )
+                        }
+                    }
+                }
+
+                if (!inNativeChatTab && !inHealthWebTab) {
                 Surface(color = PaperBg, modifier = Modifier.fillMaxSize().zIndex(1f)) {
                 if (!prefs.hasCredentials() && activeTab != HubTab.MORE) {
                     SetupBanner(
@@ -2286,6 +2330,7 @@ private fun HomeHubRoot(
                 hubSnap = snap
                 fluxdownUrl = prefs.fluxdownUrl
                 showSettings = false
+                healthReloadTick += 1
                 refreshAll()
             },
         )

@@ -616,4 +616,127 @@ class HealthConnectMapperTest {
         val serialized = HealthConnectSyncManager.serializeSleepSignatures(sigMap)
         assertEquals(sigMap, HealthConnectSyncManager.parseSleepSignatures(serialized))
     }
+
+    @Test
+    fun nutritionBreakfastRetroactiveAndCrossDateWritesUseCorrectMealTimes() {
+        val lateNightNow = java.time.LocalDate.of(2026, 12, 16)
+            .atTime(23, 30)
+            .atZone(zone)
+            .toInstant()
+        val morningBreakfastMs = java.time.LocalDate.of(2026, 12, 16)
+            .atTime(8, 25)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+        val afternoonRetroMs = java.time.LocalDate.of(2026, 12, 16)
+            .atTime(15, 30)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+        val nightRetroMs = java.time.LocalDate.of(2026, 12, 16)
+            .atTime(22, 39)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+        val explicitEatenMs = java.time.LocalDate.of(2026, 12, 16)
+            .atTime(7, 45)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+        val serverNowMs = lateNightNow.toEpochMilli()
+
+        val raw = """
+            {
+              "ok": true,
+              "schemaVersion": 2,
+              "serverTimeMs": $serverNowMs,
+              "nutritionMeals": [
+                {
+                  "recordId": "miband11:meal:morning_ok",
+                  "mealId": "morning_ok",
+                  "date": "2026-12-16",
+                  "slot": "早餐",
+                  "name": "豆浆油条",
+                  "kcal": 320,
+                  "createdAtMs": $morningBreakfastMs
+                },
+                {
+                  "recordId": "miband11:meal:retro_1",
+                  "mealId": "retro_1",
+                  "date": "2026-12-16",
+                  "slot": "早餐",
+                  "name": "鸡蛋",
+                  "kcal": 140,
+                  "createdAtMs": $afternoonRetroMs
+                },
+                {
+                  "recordId": "miband11:meal:retro_2",
+                  "mealId": "retro_2",
+                  "date": "2026-12-16",
+                  "slot": "Breakfast",
+                  "name": "燕麦片",
+                  "kcal": 210,
+                  "createdAtMs": $nightRetroMs
+                },
+                {
+                  "recordId": "miband11:meal:explicit_eaten",
+                  "mealId": "explicit_eaten",
+                  "date": "2026-12-16",
+                  "slot": "早餐",
+                  "name": "全麦三明治",
+                  "kcal": 290,
+                  "createdAtMs": $nightRetroMs,
+                  "eatenAtMs": $explicitEatenMs
+                },
+                {
+                  "recordId": "miband11:meal:cross_date_dinner",
+                  "mealId": "cross_date_dinner",
+                  "date": "2026-12-15",
+                  "slot": "晚餐",
+                  "name": "昨日烤鸡胸",
+                  "kcal": 480,
+                  "createdAtMs": $morningBreakfastMs
+                },
+                {
+                  "recordId": "miband11:meal:afternoon_tea",
+                  "mealId": "afternoon_tea",
+                  "date": "2026-12-15",
+                  "slot": "下午茶",
+                  "name": "酸奶坚果",
+                  "kcal": 180,
+                  "createdAtMs": $morningBreakfastMs
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val export = HealthExportPayload.fromJson(raw)!!
+        val meals = HealthConnectMapper.mapExportToRecords(export, zoneId = zone, now = lateNightNow)
+            .filterIsInstance<NutritionRecord>()
+            .associateBy { it.metadata.clientRecordId }
+
+        assertEquals(6, meals.size)
+
+        // Same-day morning breakfast preserves exact createdAtMs (08:25)
+        assertEquals(Instant.ofEpochMilli(morningBreakfastMs), meals["miband11:meal:morning_ok"]!!.startTime)
+
+        // Retroactive afternoon/night breakfast falls back to 08:00 and 08:01 on meal.date
+        val expectedRetro1 = java.time.LocalDate.of(2026, 12, 16).atTime(8, 0).atZone(zone).toInstant()
+        val expectedRetro2 = java.time.LocalDate.of(2026, 12, 16).atTime(8, 1).atZone(zone).toInstant()
+        assertEquals(expectedRetro1, meals["miband11:meal:retro_1"]!!.startTime)
+        assertEquals(MealType.MEAL_TYPE_BREAKFAST, meals["miband11:meal:retro_1"]!!.mealType)
+        assertEquals(expectedRetro2, meals["miband11:meal:retro_2"]!!.startTime)
+        assertEquals(MealType.MEAL_TYPE_BREAKFAST, meals["miband11:meal:retro_2"]!!.mealType)
+
+        // Explicit eatenAtMs wins even when createdAtMs is late at night
+        assertEquals(Instant.ofEpochMilli(explicitEatenMs), meals["miband11:meal:explicit_eaten"]!!.startTime)
+
+        // Cross-date backfill falls back to target date's meal default hour (18:00 for dinner, 15:00 for 下午茶 snack)
+        val expectedYesterdayDinner = java.time.LocalDate.of(2026, 12, 15).atTime(18, 0).atZone(zone).toInstant()
+        val expectedYesterdayTea = java.time.LocalDate.of(2026, 12, 15).atTime(15, 0).atZone(zone).toInstant()
+        assertEquals(expectedYesterdayDinner, meals["miband11:meal:cross_date_dinner"]!!.startTime)
+        assertEquals(MealType.MEAL_TYPE_DINNER, meals["miband11:meal:cross_date_dinner"]!!.mealType)
+        assertEquals(expectedYesterdayTea, meals["miband11:meal:afternoon_tea"]!!.startTime)
+        assertEquals(MealType.MEAL_TYPE_SNACK, meals["miband11:meal:afternoon_tea"]!!.mealType)
+    }
 }

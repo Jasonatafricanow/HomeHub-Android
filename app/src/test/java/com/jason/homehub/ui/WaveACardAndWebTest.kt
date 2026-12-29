@@ -2,6 +2,7 @@ package com.jason.homehub.ui
 
 import com.jason.homehub.data.ChatAgent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,5 +53,29 @@ class WaveACardAndWebTest {
         assertEquals("provider/model-1", rich.model)
         assertTrue(rich.running)
         assertEquals(2, rich.queued)
+    }
+
+    @Test
+    fun webSoftRefreshAndJsDialogHelpers_behaveSafely() {
+        assertTrue(SOFT_REFRESH_JS.contains("window.refreshAll"))
+        assertFalse(shouldFallbackToFullReload("\"soft\""))
+        assertFalse(shouldFallbackToFullReload("soft"))
+        assertFalse(shouldFallbackToFullReload("'soft'"))
+        assertTrue(shouldFallbackToFullReload("\"reload\""))
+        assertTrue(shouldFallbackToFullReload("null"))
+        assertTrue(shouldFallbackToFullReload(null))
+        assertTrue(shouldFallbackToFullReload(""))
+
+        assertTrue(isDestructiveJsConfirm("确定要删除这条饮食记录吗？"))
+        assertTrue(isDestructiveJsConfirm("Delete this workout?"))
+        assertTrue(isDestructiveJsConfirm("确认清空今日草稿？"))
+        assertFalse(isDestructiveJsConfirm("是否切换到当前家庭成员？"))
+
+        assertTrue(shouldUseNumericJsPromptKeyboard("请输入克重", "150"))
+        assertTrue(shouldUseNumericJsPromptKeyboard("输入体重", "72.5"))
+        assertTrue(shouldUseNumericJsPromptKeyboard("请输入饮水量(ml)", ""))
+        assertFalse(shouldUseNumericJsPromptKeyboard("请输入日期 (YYYY-MM-DD)", "2026-12-29"))
+        assertFalse(shouldUseNumericJsPromptKeyboard("修改食物名称", ""))
+        assertFalse(shouldUseNumericJsPromptKeyboard("备注说明", "无糖"))
     }
 }

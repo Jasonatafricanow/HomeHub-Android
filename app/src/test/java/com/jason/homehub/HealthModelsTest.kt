@@ -261,5 +261,43 @@ class HealthModelsTest {
         assertEquals("", exp.bodyProfile?.weightDate)
         assertEquals("strength_training", exp.workouts.first().exerciseType)
         assertEquals("breathing", exp.mindfulnessSessions.first().sessionType)
+        assertEquals(0L, exp.nutritionMeals.first().eatenAtMs)
+    }
+
+    @Test
+    fun parsesNutritionMealEatenAtMsAndConsumedAtMs() {
+        val withEaten = com.jason.homehub.data.NutritionMealData.fromJson(
+            org.json.JSONObject(
+                """
+                {
+                  "mealId": "m_eaten",
+                  "date": "2026-12-16",
+                  "slot": "早餐",
+                  "name": "全麦面包",
+                  "kcal": 240,
+                  "createdAtMs": 1797431940000,
+                  "eatenAtMs": 1797378300000
+                }
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(1797378300000L, withEaten?.eatenAtMs)
+        assertEquals(1797431940000L, withEaten?.createdAtMs)
+
+        val withConsumed = com.jason.homehub.data.NutritionMealData.fromJson(
+            org.json.JSONObject(
+                """
+                {
+                  "mealId": "m_consumed",
+                  "date": "2026-12-16",
+                  "slot": "早餐",
+                  "name": "牛奶",
+                  "kcal": 130,
+                  "consumedAtMs": 1797378600000
+                }
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(1797378600000L, withConsumed?.eatenAtMs)
     }
 }
