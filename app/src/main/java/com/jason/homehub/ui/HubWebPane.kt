@@ -147,6 +147,158 @@ internal fun appendThemeQueryParam(rawUrl: String, isDark: Boolean): String {
     return "$base?${pairs.joinToString("&")}$hashPart"
 }
 
+internal fun extractUrlPathPure(rawUrl: String?): String {
+    val s = rawUrl?.trim().orEmpty()
+    if (s.isEmpty()) return ""
+    val withoutFragment = s.substringBefore('#')
+    val withoutQuery = withoutFragment.substringBefore('?')
+    val schemeSep = withoutQuery.indexOf("://")
+    if (schemeSep >= 0) {
+        val afterAuthority = withoutQuery.indexOf('/', schemeSep + 3)
+        return if (afterAuthority >= 0) withoutQuery.substring(afterAuthority) else "/"
+    }
+    return if (withoutQuery.startsWith("/")) withoutQuery else ""
+}
+
+internal fun isRecoverableGatewaySubrequest401(
+    isOverride: Boolean,
+    allowedHost: String,
+    requestHost: String,
+    requestPath: String,
+    isForMainFrame: Boolean,
+): Boolean {
+    if (isForMainFrame || isOverride) return false
+    val expectedHost = allowedHost.trim().lowercase()
+    val actualHost = requestHost.trim().lowercase()
+    if (expectedHost.isEmpty() || actualHost != expectedHost) return false
+    val p = requestPath.trim()
+    if (p.isEmpty()) return false
+    if (
+        p == "/_hub/auth" ||
+        p.startsWith("/_hub/auth/") ||
+        p == "/_hub/login" ||
+        p.startsWith("/_hub/login/") ||
+        p == "/_hub/logout" ||
+        p.startsWith("/_hub/qr/")
+    ) {
+        return false
+    }
+    return p.contains("/api/") ||
+        p.endsWith("/api") ||
+        p.startsWith("/_hub/") ||
+        p.startsWith("/_miband/") ||
+        p.startsWith("/ow/") ||
+        p.startsWith("/app/")
+}
+
+/**
+ * Coordinates single-flight, cooldown-guarded WebView session re-authentication across both
+ * main-frame HTTP 401 responses and same-origin gateway API/app sub-resource 401 responses,
+ * while preventing infinite reload loops when credentials or upstream services persistently 401.
+ */
+internal class WebAuthRecoveryGate(
+    private val cooldownMs: Long = 15_000L,
+    private val postReloadVerifyWindowMs: Long = 12_000L,
+    private val quietResetMs: Long = 60_000L,
+) {
+    private var inFlight: Boolean = false
+    private var mainFrameReloginTried: Boolean = false
+    private var mainFrameHttpErrorCode: Int = 0
+    private var lastReloginAttemptMs: Long = 0L
+    private var pendingSubrequestReload: Boolean = false
+    private var subrequestReloadStartedMs: Long = 0L
+    private var subrequestCircuitOpen: Boolean = false
+    private var lastSubrequest401Ms: Long = 0L
+
+    @Synchronized
+    fun reset() {
+        inFlight = false
+        mainFrameReloginTried = false
+        mainFrameHttpErrorCode = 0
+        lastReloginAttemptMs = 0L
+        pendingSubrequestReload = false
+        subrequestReloadStartedMs = 0L
+        subrequestCircuitOpen = false
+        lastSubrequest401Ms = 0L
+    }
+
+    @Synchronized
+    fun onMainFrameStarted(nowMs: Long = System.currentTimeMillis()) {
+        mainFrameHttpErrorCode = 0
+        if (pendingSubrequestReload) {
+            pendingSubrequestReload = false
+            subrequestReloadStartedMs = nowMs
+        }
+    }
+
+    @Synchronized
+    fun onMainFrameHttpError(statusCode: Int) {
+        if (statusCode >= 400) {
+            mainFrameHttpErrorCode = statusCode
+        }
+    }
+
+    @Synchronized
+    fun onMainFrameFinished(rawUrl: String?) {
+        val path = extractUrlPathPure(rawUrl)
+        if (!inFlight && mainFrameHttpErrorCode == 0 && !path.startsWith("/_hub/login")) {
+            mainFrameReloginTried = false
+        }
+    }
+
+    @Synchronized
+    fun tryBeginMainFrameRelogin(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (inFlight || mainFrameReloginTried) return false
+        inFlight = true
+        mainFrameReloginTried = true
+        lastReloginAttemptMs = nowMs
+        return true
+    }
+
+    @Synchronized
+    fun tryBeginSubrequestRelogin(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val prev401Ms = lastSubrequest401Ms
+        lastSubrequest401Ms = nowMs
+        if (subrequestCircuitOpen && prev401Ms > 0L && (nowMs - prev401Ms) >= quietResetMs) {
+            subrequestCircuitOpen = false
+            subrequestReloadStartedMs = 0L
+        }
+        if (
+            !inFlight &&
+            !pendingSubrequestReload &&
+            subrequestReloadStartedMs > 0L &&
+            (nowMs - subrequestReloadStartedMs) in 0L..postReloadVerifyWindowMs
+        ) {
+            subrequestCircuitOpen = true
+            return false
+        }
+        if (inFlight || subrequestCircuitOpen || pendingSubrequestReload) return false
+        if (lastReloginAttemptMs > 0L && (nowMs - lastReloginAttemptMs) in 0L until cooldownMs) {
+            return false
+        }
+        inFlight = true
+        lastReloginAttemptMs = nowMs
+        return true
+    }
+
+    @Synchronized
+    fun finishRelogin(
+        nowMs: Long = System.currentTimeMillis(),
+        success: Boolean,
+        wasSubrequest: Boolean,
+    ) {
+        inFlight = false
+        lastReloginAttemptMs = nowMs
+        if (wasSubrequest) {
+            if (success) {
+                pendingSubrequestReload = true
+            } else {
+                subrequestCircuitOpen = true
+            }
+        }
+    }
+}
+
 class HubWebController {
     @Volatile
     private var attachedView: WebView? = null
@@ -239,7 +391,7 @@ fun HubWebPane(
     var progress by remember { mutableIntStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
     var pageError by remember { mutableStateOf<String?>(null) }
-    var autoReloginTried by remember { mutableStateOf(false) }
+    val authRecoveryGate = remember { WebAuthRecoveryGate() }
     var autoFailoverTried by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var webViewGeneration by remember { mutableIntStateOf(0) }
@@ -315,7 +467,7 @@ fun HubWebPane(
 
     fun retryLoad() {
         pageError = null
-        autoReloginTried = false
+        authRecoveryGate.reset()
         autoFailoverTried = false
         loading = true
         val needRecreate = renderProcessDead || webViewRef == null
@@ -663,6 +815,7 @@ fun HubWebPane(
                                 }
 
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    authRecoveryGate.onMainFrameStarted()
                                     loading = true
                                     pageError = null
                                     if (forceLightPaperProxy) {
@@ -671,6 +824,7 @@ fun HubWebPane(
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
+                                    authRecoveryGate.onMainFrameFinished(url)
                                     loading = false
                                     canGoBack = view?.canGoBack() == true
                                     injectNativeEnhancements(view)
@@ -741,22 +895,80 @@ fun HubWebPane(
                                     request: WebResourceRequest?,
                                     errorResponse: WebResourceResponse?,
                                 ) {
-                                    if (request?.isForMainFrame != true) return
+                                    val isMainFrame = request?.isForMainFrame == true
                                     val code = errorResponse?.statusCode ?: 0
-                                    if (code == 401 && !latestIsOverride && !autoReloginTried && prefs.hasCredentials()) {
-                                        autoReloginTried = true
-                                        scope.launch {
-                                            val auth = client.authenticateWebSession(forceBase = latestBaseUrl)
-                                            if (auth.isSuccess && view != null) {
-                                                view.loadUrl(buildInitialLoadUrl(latestTargetUrl))
-                                            } else {
-                                                loading = false
-                                                pageError = "令牌已失效或无访问权限（HTTP 401）"
-                                            }
+                                    if (isMainFrame) {
+                                        authRecoveryGate.onMainFrameHttpError(code)
+                                    }
+                                    if (code == 401 && !latestIsOverride && prefs.hasCredentials()) {
+                                        val reqUrl = request?.url
+                                        val reqHost = reqUrl?.host.orEmpty()
+                                        val reqPath = reqUrl?.path.orEmpty()
+                                        val nowMs = System.currentTimeMillis()
+                                        val shouldRecover = if (isMainFrame) {
+                                            authRecoveryGate.tryBeginMainFrameRelogin(nowMs)
+                                        } else if (
+                                            isRecoverableGatewaySubrequest401(
+                                                isOverride = latestIsOverride,
+                                                allowedHost = latestAllowedHost,
+                                                requestHost = reqHost,
+                                                requestPath = reqPath,
+                                                isForMainFrame = false,
+                                            )
+                                        ) {
+                                            authRecoveryGate.tryBeginSubrequestRelogin(nowMs)
+                                        } else {
+                                            false
                                         }
-                                    } else if (code >= 400) {
+                                        if (shouldRecover) {
+                                            val failedMainUrl = if (
+                                                isMainFrame &&
+                                                reqHost.equals(latestAllowedHost, ignoreCase = true) &&
+                                                !reqPath.startsWith("/_hub/login")
+                                            ) {
+                                                reqUrl?.toString().orEmpty()
+                                            } else {
+                                                ""
+                                            }
+                                            scope.launch {
+                                                val auth = client.authenticateWebSession(forceBase = latestBaseUrl)
+                                                val resolvedBase = auth.getOrDefault(latestBaseUrl)
+                                                if (auth.isSuccess) {
+                                                    client.syncSessionCookieToWebView(resolvedBase)
+                                                }
+                                                authRecoveryGate.finishRelogin(
+                                                    nowMs = System.currentTimeMillis(),
+                                                    success = auth.isSuccess,
+                                                    wasSubrequest = !isMainFrame,
+                                                )
+                                                if (auth.isSuccess && view != null) {
+                                                    pageError = null
+                                                    loading = true
+                                                    if (isMainFrame) {
+                                                        val reloadTarget = failedMainUrl.ifBlank {
+                                                            buildInitialLoadUrl(latestTargetUrl)
+                                                        }
+                                                        view.loadUrl(reloadTarget)
+                                                    } else if (view.url.isNullOrBlank()) {
+                                                        view.loadUrl(buildInitialLoadUrl(latestTargetUrl))
+                                                    } else {
+                                                        view.reload()
+                                                    }
+                                                } else if (isMainFrame) {
+                                                    loading = false
+                                                    pageError = "令牌已失效或无访问权限（HTTP 401）"
+                                                }
+                                            }
+                                            return
+                                        }
+                                    }
+                                    if (isMainFrame && code >= 400) {
                                         loading = false
-                                        pageError = "服务返回 HTTP $code"
+                                        pageError = if (code == 401) {
+                                            "令牌已失效或无访问权限（HTTP 401）"
+                                        } else {
+                                            "服务返回 HTTP $code"
+                                        }
                                     }
                                 }
                             }
@@ -780,13 +992,13 @@ fun HubWebPane(
                         if (targetUrl != lastLoadedUrl) {
                             lastLoadedUrl = targetUrl
                             lastReloadSignal = reloadSignal
-                            autoReloginTried = false
+                            authRecoveryGate.reset()
                             autoFailoverTried = false
                             if (!isOverride) client.syncSessionCookieToWebView(baseUrl)
                             view.loadUrl(buildInitialLoadUrl(targetUrl))
                         } else if (reloadSignal != lastReloadSignal) {
                             lastReloadSignal = reloadSignal
-                            autoReloginTried = false
+                            authRecoveryGate.reset()
                             autoFailoverTried = false
                             if (!isOverride) client.syncSessionCookieToWebView(baseUrl)
                             if (view.url.isNullOrBlank()) view.loadUrl(buildInitialLoadUrl(targetUrl)) else view.reload()

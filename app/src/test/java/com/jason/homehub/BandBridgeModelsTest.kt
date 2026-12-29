@@ -159,6 +159,46 @@ class BandBridgeModelsTest {
         assertEquals(2, parsed.size)
         assertEquals(2000L, parsed[0].enqueuedAtMs)
         assertEquals(3000L, parsed[1].enqueuedAtMs)
+        assertTrue(parsed[0].eventId.startsWith("rpk-"))
+        assertTrue(parsed[1].eventId.startsWith("rpk-"))
+    }
+
+    @Test
+    fun offlineRpkQueueStampsDeterministicEventIdAndDeduplicatesReplays() {
+        val rawPayload = """{"cmd":"log_water","delta":1}"""
+        val (stamped, evId) = BandOfflineRpkQueue.prepareMutationPayload(
+            packageId = "com.jason.healthband",
+            payloadText = rawPayload,
+            nowMs = 1735488000123L,
+        )
+        assertTrue(evId.startsWith("rpk-"))
+        assertEquals(28, evId.length)
+        assertTrue(stamped.contains("\"eventId\":\"$evId\""))
+
+        // Re-preparing an already-stamped payload at a later timestamp preserves the original eventId
+        val (restamped, evId2) = BandOfflineRpkQueue.prepareMutationPayload(
+            packageId = "com.jason.healthband",
+            payloadText = stamped,
+            nowMs = 1735488099999L,
+        )
+        assertEquals(evId, evId2)
+        assertTrue(restamped.contains("\"eventId\":\"$evId\""))
+
+        // Enqueuing the same eventId twice suppresses duplicate offline entries
+        var q = BandOfflineRpkQueue.enqueue("", "com.jason.healthband", stamped, nowMs = 1735488000123L)
+        q = BandOfflineRpkQueue.enqueue(q, "com.jason.healthband", stamped, nowMs = 1735488005000L)
+        val items = BandOfflineRpkQueue.parse(q)
+        assertEquals(1, items.size)
+        assertEquals(evId, items[0].eventId)
+
+        // Read-only commands are never mutated with synthetic eventIds
+        val (readPayload, readEvId) = BandOfflineRpkQueue.prepareMutationPayload(
+            packageId = "com.jason.healthband",
+            payloadText = """{"cmd":"get_summary"}""",
+            nowMs = 1735488000123L,
+        )
+        assertEquals("", readEvId)
+        assertEquals("""{"cmd":"get_summary"}""", readPayload)
     }
 
     @Test

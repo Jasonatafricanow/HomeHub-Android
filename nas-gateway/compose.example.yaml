@@ -21,7 +21,9 @@ services:
       HUB_MIND_RUNTIME_ENV_FILE: "/run/secrets/mind-runtime.env"
       HUB_MIBAND_ENV_FILE: "/run/secrets/miband.env"
       HUB_HEALTH_AUTH_SECRET_FILE: "/run/secrets/health-gateway.secret"
+      HUB_STATE_DIR: "/var/lib/homehub-gateway"
     volumes:
+      - "${HUB_STATE_HOST:-/data/homehub/state/gateway}:/var/lib/homehub-gateway"
       - "${HUB_PIWEB_ENV_HOST:-/data/homehub/secrets/piweb.env}:/run/secrets/piweb.env:ro"
       - "${HUB_MIHOMO_CFG_HOST:-/data/homehub/mihomo/config.yaml}:/run/secrets/mihomo-config.yaml:ro"
       - "${HUB_FLUXDOWN_ENV_HOST:-/data/homehub/secrets/fluxdown.env}:/run/secrets/fluxdown.env:ro"

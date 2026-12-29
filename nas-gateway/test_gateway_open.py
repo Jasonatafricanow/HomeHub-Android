@@ -2,12 +2,52 @@ import http.client
 import json
 import os
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import gateway
+
+_TEST_STATE_TMPDIR: tempfile.TemporaryDirectory[str] | None = None
+_ORIG_SESSION_STATE_FILE = gateway.SESSION_STATE_FILE
+
+
+def _reset_test_session_state() -> None:
+    with gateway._AUTH_LOCK:
+        gateway._VERIFIED_TOKENS.clear()
+        gateway._SESSIONS.clear()
+        gateway._AUTH_FAILURES.clear()
+        gateway._AUTH_LOCKED_UNTIL.clear()
+        gateway._SESSION_STATE_CACHE.clear()
+        gateway._SESSION_STATE_MTIME_NS = -1
+        gateway._SESSION_STATE_PATH_LOADED = ""
+        if gateway.SESSION_STATE_FILE and os.path.exists(gateway.SESSION_STATE_FILE):
+            try:
+                os.unlink(gateway.SESSION_STATE_FILE)
+            except OSError:
+                pass
+    with gateway._RPK_LOCK:
+        gateway._RPK_EVENT_RECEIPTS.clear()
+
+
+def setUpModule() -> None:
+    global _TEST_STATE_TMPDIR
+    _TEST_STATE_TMPDIR = tempfile.TemporaryDirectory(prefix="hh_gw_test_state_")
+    gateway.SESSION_STATE_FILE = os.path.join(_TEST_STATE_TMPDIR.name, "session_state.json")
+    _reset_test_session_state()
+
+
+def tearDownModule() -> None:
+    global _TEST_STATE_TMPDIR
+    _reset_test_session_state()
+    gateway.SESSION_STATE_FILE = _ORIG_SESSION_STATE_FILE
+    if _TEST_STATE_TMPDIR is not None:
+        _TEST_STATE_TMPDIR.cleanup()
+        _TEST_STATE_TMPDIR = None
 
 
 class TestOpenBridge(unittest.TestCase):
@@ -955,11 +995,7 @@ class TestGatewaySecurity(unittest.TestCase):
             threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     def _reset_auth_state(self):
-        with gateway._AUTH_LOCK:
-            gateway._VERIFIED_TOKENS.clear()
-            gateway._SESSIONS.clear()
-            gateway._AUTH_FAILURES.clear()
-            gateway._AUTH_LOCKED_UNTIL.clear()
+        _reset_test_session_state()
 
     def tearDown(self):
         self._ws_stop.set()
@@ -1464,11 +1500,8 @@ class TestQrLoginProtocol(unittest.TestCase):
             threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     def _reset_state(self):
+        _reset_test_session_state()
         with gateway._AUTH_LOCK:
-            gateway._VERIFIED_TOKENS.clear()
-            gateway._SESSIONS.clear()
-            gateway._AUTH_FAILURES.clear()
-            gateway._AUTH_LOCKED_UNTIL.clear()
             gateway._QR_CHALLENGES.clear()
             gateway._QR_RATE_HITS.clear()
 
@@ -1721,6 +1754,321 @@ class TestQrLoginProtocol(unittest.TestCase):
         self.assertIn("background: #FFFFFF;", html_text)
         self.assertIn("刷新二维码", html_text)
         self.assertIn("Owner Token", html_text)
+
+
+class TestPersistentSessionColdRestartAndRpkDedup(unittest.TestCase):
+    @staticmethod
+    def _pick_free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return int(s.getsockname()[1])
+
+    @staticmethod
+    def _http_call(
+        port: int,
+        method: str,
+        path: str,
+        *,
+        headers: dict[str, str] | None = None,
+        body: dict | None = None,
+    ) -> tuple[int, dict[str, str], str]:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            hdrs = dict(headers or {})
+            raw_body = None
+            if body is not None:
+                raw_body = json.dumps(body).encode("utf-8")
+                hdrs.setdefault("Content-Type", "application/json")
+            conn.request(method, path, body=raw_body, headers=hdrs)
+            res = conn.getresponse()
+            resp_headers = {k.lower(): v for k, v in res.getheaders()}
+            text = res.read().decode("utf-8", errors="replace")
+            return res.status, resp_headers, text
+        finally:
+            conn.close()
+
+    def test_subprocess_cold_restart_preserves_zhongshu_sid_and_revocations(self):
+        owner_tok = "test-owner-token-cold-restart-9999"
+
+        class MockWbHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_GET(self):
+                auth = self.headers.get("Authorization") or ""
+                if auth != f"Bearer {owner_tok}":
+                    self.send_response(401)
+                    self.send_header("Content-Length", "2")
+                    self.end_headers()
+                    self.wfile.write(b"{}")
+                    return
+                payload = json.dumps({"ok": True, "path": self.path, "auth": auth}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        wb_srv = HTTPServer(("127.0.0.1", 0), MockWbHandler)
+        threading.Thread(target=wb_srv.serve_forever, daemon=True).start()
+        gateway_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gateway.py")
+        active_proc: subprocess.Popen[bytes] | None = None
+
+        def stop_proc() -> None:
+            nonlocal active_proc
+            if active_proc is None:
+                return
+            if active_proc.poll() is None:
+                active_proc.terminate()
+                try:
+                    active_proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    active_proc.kill()
+                    active_proc.wait(timeout=5)
+            active_proc = None
+
+        def spawn_gateway(state_file: str) -> int:
+            nonlocal active_proc
+            stop_proc()
+            port = self._pick_free_port()
+            env = dict(os.environ)
+            env["HUB_LISTEN_HOST"] = "127.0.0.1"
+            env["HUB_LISTEN_PORT"] = str(port)
+            env["HUB_WORKBENCH_TARGET"] = f"127.0.0.1:{wb_srv.server_port}"
+            env["HUB_SESSION_STATE_FILE"] = state_file
+            env.pop("HUB_SESSION_SECRET", None)
+            env.pop("HUB_SESSION_SECRET_FILE", None)
+            active_proc = subprocess.Popen(
+                [sys.executable, "-B", gateway_script],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            deadline = time.time() + 8.0
+            while time.time() < deadline:
+                if active_proc.poll() is not None:
+                    self.fail(f"gateway subprocess exited early with code {active_proc.returncode}")
+                try:
+                    st, _, _ = self._http_call(port, "GET", "/_hub/health")
+                    if st == 200:
+                        return port
+                except OSError:
+                    time.sleep(0.08)
+            self.fail("gateway subprocess failed to become healthy within 8s")
+            return port
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="hh_cold_restart_") as tmp_dir:
+                state_path = os.path.join(tmp_dir, "session_state.json")
+
+                # Process #1: issue two 30-day zhongshu_sid cookies
+                port1 = spawn_gateway(state_path)
+                st_a, _, body_a = self._http_call(port1, "POST", "/_hub/auth", body={"token": owner_tok})
+                st_b, _, body_b = self._http_call(port1, "POST", "/_hub/auth", body={"token": owner_tok})
+                self.assertEqual(st_a, 200)
+                self.assertEqual(st_b, 200)
+                cookie_a = json.loads(body_a)["cookie"]
+                cookie_b = json.loads(body_b)["cookie"]
+                self.assertTrue(cookie_a.startswith("zhongshu_sid=zs1."))
+                self.assertTrue(cookie_b.startswith("zhongshu_sid=zs1."))
+
+                # Disk state file must exist and NEVER store plaintext owner_token
+                self.assertTrue(os.path.exists(state_path))
+                with open(state_path, "r", encoding="utf-8") as f:
+                    raw_disk = f.read()
+                self.assertNotIn(owner_tok, raw_disk)
+                parsed_disk = json.loads(raw_disk)
+                self.assertTrue(parsed_disk.get("master_key_b64"))
+
+                st_wb1, _, wb_body1 = self._http_call(
+                    port1, "GET", "/app/workbench/api/tasks/echo", headers={"Cookie": cookie_a}
+                )
+                self.assertEqual(st_wb1, 200)
+                self.assertEqual(json.loads(wb_body1)["auth"], f"Bearer {owner_tok}")
+
+                # Cold restart into Process #2: pre-restart cookies remain 200 OK without re-login!
+                port2 = spawn_gateway(state_path)
+                self.assertEqual(
+                    self._http_call(port2, "GET", "/_hub/info", headers={"Cookie": cookie_a})[0],
+                    200,
+                )
+                st_wb2, _, wb_body2 = self._http_call(
+                    port2, "GET", "/app/workbench/api/tasks/echo", headers={"Cookie": cookie_a}
+                )
+                self.assertEqual(st_wb2, 200)
+                self.assertEqual(json.loads(wb_body2)["auth"], f"Bearer {owner_tok}")
+                self.assertEqual(
+                    self._http_call(port2, "GET", "/_hub/info", headers={"Cookie": cookie_b})[0],
+                    200,
+                )
+
+                # Tampered cookie signature rejected with 401
+                tampered = cookie_b[:-2] + ("AA" if not cookie_b.endswith("AA") else "BB")
+                self.assertEqual(
+                    self._http_call(port2, "GET", "/_hub/info", headers={"Cookie": tampered})[0],
+                    401,
+                )
+
+                # Single-session logout revokes cookie_a and persists across Process #3 cold restart
+                self.assertEqual(
+                    self._http_call(port2, "POST", "/_hub/logout", headers={"Cookie": cookie_a})[0],
+                    200,
+                )
+                port3 = spawn_gateway(state_path)
+                self.assertEqual(
+                    self._http_call(port3, "GET", "/_hub/info", headers={"Cookie": cookie_a})[0],
+                    401,
+                )
+                self.assertEqual(
+                    self._http_call(port3, "GET", "/_hub/info", headers={"Cookie": cookie_b})[0],
+                    200,
+                )
+
+                # Global logout (?all=1) increments token_epochs and persists across Process #4 cold restart
+                self.assertEqual(
+                    self._http_call(port3, "DELETE", "/_hub/auth?all=1", headers={"Cookie": cookie_b})[0],
+                    200,
+                )
+                port4 = spawn_gateway(state_path)
+                self.assertEqual(
+                    self._http_call(port4, "GET", "/_hub/info", headers={"Cookie": cookie_b})[0],
+                    401,
+                )
+                st_c, _, body_c = self._http_call(port4, "POST", "/_hub/auth", body={"token": owner_tok})
+                self.assertEqual(st_c, 200)
+                cookie_c = json.loads(body_c)["cookie"]
+                self.assertEqual(
+                    self._http_call(port4, "GET", "/_hub/info", headers={"Cookie": cookie_c})[0],
+                    200,
+                )
+        finally:
+            stop_proc()
+            wb_srv.shutdown()
+            wb_srv.server_close()
+
+    def test_miband_rpk_mutation_event_id_deduplicates_replays(self):
+        rpk_hits: list[dict] = []
+
+        class MockMibandRpkHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+                rpk_hits.append({"path": self.path, "body": json.loads(raw)})
+                payload = json.dumps({
+                    "ok": True,
+                    "packageId": "com.jason.healthband",
+                    "replies": [{"packageId": "com.jason.healthband", "payload": {"t": "ack", "seq": len(rpk_hits)}}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        class MockWbHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_GET(self):
+                ok = (self.headers.get("Authorization") or "") == "Bearer test-owner-token-1234"
+                self.send_response(200 if ok else 401)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+        mb_srv = HTTPServer(("127.0.0.1", 0), MockMibandRpkHandler)
+        wb_srv = HTTPServer(("127.0.0.1", 0), MockWbHandler)
+        gw_srv = gateway.ThreadedHubServer(("127.0.0.1", 0), gateway.HubHandler)
+        orig_wb = gateway.WORKBENCH_TARGET
+        orig_apps = list(gateway.APPS)
+        gateway.WORKBENCH_TARGET = f"127.0.0.1:{wb_srv.server_port}"
+        gateway.APPS = [
+            gateway.AppRoute("/_miband", f"127.0.0.1:{mb_srv.server_port}", strip=True, rewrite=False, auth_kind="miband")
+            if a.prefix == "/_miband" else a
+            for a in orig_apps
+        ]
+        _reset_test_session_state()
+        for srv in (mb_srv, wb_srv, gw_srv):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            gw_port = gw_srv.server_address[1]
+            auth_hdr = {"Authorization": "Bearer test-owner-token-1234"}
+            ev_id = "rpk-112233445566778899aabbcc"
+
+            # 1st mutation attempt executes against miband backend
+            st1, _, b1 = self._http_call(
+                gw_port,
+                "POST",
+                "/_miband/api/mobile/band/rpk",
+                headers=auth_hdr,
+                body={
+                    "packageId": "com.jason.healthband",
+                    "eventId": ev_id,
+                    "payload": {"cmd": "log_water", "delta": 1, "eventId": ev_id},
+                },
+            )
+            self.assertEqual(st1, 200)
+            d1 = json.loads(b1)
+            self.assertTrue(d1["ok"])
+            self.assertFalse(d1.get("deduplicated", False))
+            self.assertEqual(len(rpk_hits), 1)
+
+            # 2nd attempt (simulating offline queue replay, even with stringified payload) is deduplicated!
+            st2, _, b2 = self._http_call(
+                gw_port,
+                "POST",
+                "/_miband/api/mobile/band/rpk",
+                headers=auth_hdr,
+                body={
+                    "packageId": "com.jason.healthband",
+                    "payload": json.dumps({"cmd": "log_water", "delta": 1, "eventId": ev_id}),
+                },
+            )
+            self.assertEqual(st2, 200)
+            d2 = json.loads(b2)
+            self.assertTrue(d2["ok"])
+            self.assertTrue(d2.get("deduplicated"))
+            self.assertEqual(d2["replies"][0]["payload"]["seq"], 1)
+            self.assertEqual(len(rpk_hits), 1)
+
+            # Distinct eventId executes normally
+            ev_id2 = "rpk-ffeeddccbbaa998877665544"
+            st3, _, b3 = self._http_call(
+                gw_port,
+                "POST",
+                "/_miband/api/mobile/band/rpk",
+                headers=auth_hdr,
+                body={
+                    "packageId": "com.jason.healthband",
+                    "eventId": ev_id2,
+                    "payload": {"cmd": "log_water", "delta": 1, "eventId": ev_id2},
+                },
+            )
+            self.assertEqual(st3, 200)
+            self.assertEqual(len(rpk_hits), 2)
+            self.assertFalse(json.loads(b3).get("deduplicated", False))
+
+            # Non-mutation read command is never cached/deduplicated
+            for _ in range(2):
+                st_r, _, _ = self._http_call(
+                    gw_port,
+                    "POST",
+                    "/_miband/api/mobile/band/rpk",
+                    headers=auth_hdr,
+                    body={"packageId": "com.jason.healthband", "payload": {"cmd": "get_summary"}},
+                )
+                self.assertEqual(st_r, 200)
+            self.assertEqual(len(rpk_hits), 4)
+        finally:
+            gateway.WORKBENCH_TARGET = orig_wb
+            gateway.APPS = orig_apps
+            _reset_test_session_state()
+            for srv in (gw_srv, mb_srv, wb_srv):
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

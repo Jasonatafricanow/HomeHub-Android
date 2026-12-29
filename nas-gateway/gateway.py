@@ -67,6 +67,25 @@ MIBAND_ENV_FILE = os.environ.get("HUB_MIBAND_ENV_FILE", "/run/secrets/miband.env
 MIBAND_TOKEN = os.environ.get("HUB_MIBAND_TOKEN", "").strip()
 HEALTH_AUTH_SECRET_FILE = os.environ.get("HUB_HEALTH_AUTH_SECRET_FILE", "/run/secrets/health-gateway.secret")
 HEALTH_AUTH_SECRET = os.environ.get("HUB_HEALTH_AUTH_SECRET", "").strip()
+SESSION_SECRET_FILE = os.environ.get("HUB_SESSION_SECRET_FILE", "").strip()
+SESSION_SECRET = os.environ.get("HUB_SESSION_SECRET", "").strip()
+_DEFAULT_STATE_DIR = os.environ.get("HUB_STATE_DIR", "").strip() or os.path.join(
+    os.path.expanduser("~"), ".local", "state", "homehub-gateway"
+)
+SESSION_STATE_FILE = os.environ.get(
+    "HUB_SESSION_STATE_FILE",
+    os.path.join(_DEFAULT_STATE_DIR, "session_state.json"),
+)
+RPK_DEDUP_TTL_S = 24 * 3600
+RPK_DEDUP_MAX_ENTRIES = 512
+_RPK_MUTATION_CMDS = frozenset({
+    "log_water",
+    "log_dose",
+    "focus_break_done",
+    "log_kb",
+    "focus_start",
+    "focus_done",
+})
 HUB_OWNER_UID = os.environ.get("HUB_OWNER_UID", "1000").strip()
 HUB_OWNER_USERNAME = os.environ.get("HUB_OWNER_USERNAME", "owner").strip()
 HUB_OWNER_MEMBER = os.environ.get("HUB_OWNER_MEMBER", "owner").strip()
@@ -132,6 +151,13 @@ _AUTH_LOCKED_UNTIL: dict[str, float] = {}
 _QR_CHALLENGES: dict[str, dict[str, Any]] = {}
 # (bucket, client_ip) -> list of recent request timestamps
 _QR_RATE_HITS: dict[tuple[str, str], list[float]] = {}
+# Persistent session key & revocation cache (never stores plaintext owner_token on disk)
+_SESSION_STATE_CACHE: dict[str, Any] = {}
+_SESSION_STATE_PATH_LOADED: str = ""
+_SESSION_STATE_MTIME_NS: int = -1
+# Bounded RPK mutation idempotency cache: event_id -> (expires_at, response_dict)
+_RPK_LOCK = threading.Lock()
+_RPK_EVENT_RECEIPTS: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def _is_valid_host(host: str) -> bool:
@@ -328,11 +354,228 @@ def _qr_check_rate(bucket: str, ip: str, now: float | None = None) -> int:
     return 0
 
 
+def _b64u_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64u_decode(text: str) -> bytes | None:
+    if not text:
+        return None
+    for ch in text:
+        if not (ch.isascii() and (ch.isalnum() or ch in ("-", "_"))):
+            return None
+    pad = "=" * ((4 - (len(text) % 4)) % 4)
+    try:
+        return base64.urlsafe_b64decode((text + pad).encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return None
+
+
+def _xor_sid_stream(master_key: bytes, nonce: bytes, payload: bytes) -> bytes:
+    enc_key = hmac.new(master_key, b"zhongshu-sid-enc-v1:" + nonce, hashlib.sha256).digest()
+    out = bytearray(len(payload))
+    offset = 0
+    counter = 0
+    while offset < len(payload):
+        block = hmac.new(enc_key, counter.to_bytes(4, "big"), hashlib.sha256).digest()
+        take = min(len(block), len(payload) - offset)
+        for i in range(take):
+            out[offset + i] = payload[offset + i] ^ block[i]
+        offset += take
+        counter += 1
+    return bytes(out)
+
+
+def _sign_sid_payload(master_key: bytes, payload_b64: str) -> str:
+    mac_key = hmac.new(master_key, b"zhongshu-sid-mac-v1", hashlib.sha256).digest()
+    digest = hmac.new(mac_key, ("zs1." + payload_b64).encode("ascii"), hashlib.sha256).digest()
+    return _b64u_encode(digest)
+
+
+def _explicit_session_master_key() -> bytes | None:
+    secret = SESSION_SECRET or (
+        _read_plain_secret(SESSION_SECRET_FILE) if SESSION_SECRET_FILE else ""
+    )
+    if not secret:
+        return None
+    return hashlib.sha256(secret.encode("utf-8")).digest()
+
+
+def _prune_revoked_sids_locked(state: dict[str, Any], now: float) -> bool:
+    revoked = state.get("revoked_sids")
+    if not isinstance(revoked, dict):
+        state["revoked_sids"] = {}
+        return True
+    expired = [jti for jti, exp in revoked.items() if not isinstance(exp, int | float) or exp <= now]
+    for jti in expired:
+        revoked.pop(jti, None)
+    if len(revoked) > 4096:
+        oldest = sorted(revoked.items(), key=lambda kv: float(kv[1]))[: len(revoked) - 4096]
+        for jti, _ in oldest:
+            revoked.pop(jti, None)
+        return True
+    return bool(expired)
+
+
+def _save_session_state_locked(state: dict[str, Any]) -> None:
+    global _SESSION_STATE_CACHE, _SESSION_STATE_MTIME_NS, _SESSION_STATE_PATH_LOADED
+    state_path = SESSION_STATE_FILE
+    if not state_path:
+        _SESSION_STATE_CACHE = state
+        return
+    parent = os.path.dirname(os.path.abspath(state_path))
+    try:
+        os.makedirs(parent, mode=0o700, exist_ok=True)
+        tmp_path = f"{state_path}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+        serialized = json.dumps(state, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, serialized)
+        finally:
+            os.close(fd)
+        os.replace(tmp_path, state_path)
+        _SESSION_STATE_MTIME_NS = os.stat(state_path).st_mtime_ns
+        _SESSION_STATE_PATH_LOADED = state_path
+    except OSError:
+        pass
+    _SESSION_STATE_CACHE = state
+
+
+def _load_session_state_locked() -> dict[str, Any]:
+    global _SESSION_STATE_CACHE, _SESSION_STATE_MTIME_NS, _SESSION_STATE_PATH_LOADED
+    state_path = SESSION_STATE_FILE
+    mtime_ns = -1
+    if state_path:
+        try:
+            mtime_ns = os.stat(state_path).st_mtime_ns
+        except OSError:
+            mtime_ns = -1
+
+    if (
+        _SESSION_STATE_CACHE
+        and _SESSION_STATE_PATH_LOADED == state_path
+        and mtime_ns == _SESSION_STATE_MTIME_NS
+    ):
+        return _SESSION_STATE_CACHE
+
+    loaded: dict[str, Any] = {}
+    if state_path and mtime_ns >= 0:
+        try:
+            with open(state_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                loaded = raw
+        except (OSError, ValueError):
+            loaded = {}
+
+    explicit_key = _explicit_session_master_key()
+    dirty = False
+    key_bytes = _b64u_decode(str(loaded.get("master_key_b64") or ""))
+    if explicit_key is not None:
+        master_b64 = _b64u_encode(explicit_key)
+        if loaded.get("master_key_b64") != master_b64:
+            loaded["master_key_b64"] = master_b64
+            dirty = True
+    elif key_bytes is None or len(key_bytes) != 32:
+        loaded["master_key_b64"] = _b64u_encode(secrets.token_bytes(32))
+        dirty = True
+
+    if not isinstance(loaded.get("global_epoch"), int):
+        loaded["global_epoch"] = 0
+        dirty = True
+    if not isinstance(loaded.get("token_epochs"), dict):
+        loaded["token_epochs"] = {}
+        dirty = True
+    if not isinstance(loaded.get("revoked_sids"), dict):
+        loaded["revoked_sids"] = {}
+        dirty = True
+    if _prune_revoked_sids_locked(loaded, time.time()):
+        dirty = True
+
+    if dirty or (state_path and mtime_ns < 0):
+        _save_session_state_locked(loaded)
+    else:
+        _SESSION_STATE_CACHE = loaded
+        _SESSION_STATE_PATH_LOADED = state_path
+        _SESSION_STATE_MTIME_NS = mtime_ns
+    return _SESSION_STATE_CACHE
+
+
+def _session_master_key_locked(state: dict[str, Any]) -> bytes:
+    explicit_key = _explicit_session_master_key()
+    if explicit_key is not None:
+        return explicit_key
+    decoded = _b64u_decode(str(state.get("master_key_b64") or ""))
+    if decoded is not None and len(decoded) == 32:
+        return decoded
+    fresh = secrets.token_bytes(32)
+    state["master_key_b64"] = _b64u_encode(fresh)
+    _save_session_state_locked(state)
+    return fresh
+
+
+def _decode_signed_sid_locked(sid: str, state: dict[str, Any]) -> dict[str, Any] | None:
+    if not sid.startswith("zs1."):
+        return None
+    parts = sid.split(".")
+    if len(parts) != 3:
+        return None
+    _, payload_b64, given_sig = parts
+    if not payload_b64 or not given_sig:
+        return None
+    master_key = _session_master_key_locked(state)
+    expected_sig = _sign_sid_payload(master_key, payload_b64)
+    if not hmac.compare_digest(given_sig, expected_sig):
+        return None
+    payload_raw = _b64u_decode(payload_b64)
+    if payload_raw is None:
+        return None
+    try:
+        claims = json.loads(payload_raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(claims, dict) or claims.get("v") != 1:
+        return None
+    nonce = _b64u_decode(str(claims.get("n") or ""))
+    ct = _b64u_decode(str(claims.get("ct") or ""))
+    jti = str(claims.get("jti") or "")
+    exp = claims.get("exp")
+    ep = claims.get("ep")
+    if (
+        nonce is None
+        or len(nonce) != 16
+        or ct is None
+        or not ct
+        or not jti
+        or not isinstance(exp, int | float)
+        or not isinstance(ep, int)
+    ):
+        return None
+    try:
+        token = _xor_sid_stream(master_key, nonce, ct).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not token:
+        return None
+    return {"jti": jti, "exp": float(exp), "ep": ep, "token": token}
+
+
 def _revoke_session(sid: str) -> bool:
     if not sid:
         return False
     with _AUTH_LOCK:
-        return _SESSIONS.pop(sid, None) is not None
+        legacy_removed = _SESSIONS.pop(sid, None) is not None
+        state = _load_session_state_locked()
+        decoded = _decode_signed_sid_locked(sid, state)
+        if decoded is None:
+            return legacy_removed
+        now = time.time()
+        _prune_revoked_sids_locked(state, now)
+        if decoded["exp"] > now:
+            state["revoked_sids"][decoded["jti"]] = decoded["exp"]
+            _save_session_state_locked(state)
+            return True
+        return legacy_removed
 
 
 def _revoke_all_for_token(token: str) -> int:
@@ -344,7 +587,12 @@ def _revoke_all_for_token(token: str) -> int:
         victim_sids = [sid for sid, (tok, _) in _SESSIONS.items() if tok == token]
         for sid in victim_sids:
             _SESSIONS.pop(sid, None)
-        return len(victim_sids)
+        state = _load_session_state_locked()
+        epochs = state.setdefault("token_epochs", {})
+        cur_ep = int(epochs.get(digest, 0))
+        epochs[digest] = cur_ep + 1
+        _save_session_state_locked(state)
+        return max(1, len(victim_sids))
 
 
 def _is_allowed_ip(raw_ip: str) -> bool:
@@ -458,15 +706,33 @@ def _probe_owner_token(token: str) -> bool:
 
 
 def _create_session(token: str) -> str:
-    sid = secrets.token_urlsafe(32)
-    exp = time.time() + SESSION_TTL_S
+    tok = token.strip()
+    digest = hashlib.sha256(tok.encode("utf-8")).hexdigest()
+    exp = int(time.time() + SESSION_TTL_S)
+    jti = _b64u_encode(secrets.token_bytes(16))
+    nonce = secrets.token_bytes(16)
     with _AUTH_LOCK:
-        # prune expired sessions occasionally
+        state = _load_session_state_locked()
+        master_key = _session_master_key_locked(state)
+        token_ep = int(state.get("token_epochs", {}).get(digest, 0))
+        epoch = max(int(state.get("global_epoch", 0)), token_ep)
+        ct = _xor_sid_stream(master_key, nonce, tok.encode("utf-8"))
+        claims = {
+            "v": 1,
+            "jti": jti,
+            "exp": exp,
+            "ep": epoch,
+            "n": _b64u_encode(nonce),
+            "ct": _b64u_encode(ct),
+        }
+        payload_b64 = _b64u_encode(json.dumps(claims, separators=(",", ":")).encode("utf-8"))
+        sig_b64 = _sign_sid_payload(master_key, payload_b64)
+        sid = f"zs1.{payload_b64}.{sig_b64}"
         if len(_SESSIONS) > 64:
             now = time.time()
             for k in [k for k, (_, e) in _SESSIONS.items() if e < now]:
                 _SESSIONS.pop(k, None)
-        _SESSIONS[sid] = (token, exp)
+        _SESSIONS[sid] = (tok, float(exp))
     return sid
 
 
@@ -475,13 +741,93 @@ def _lookup_session(cookie_header: str) -> str:
     if not sid:
         return ""
     now = time.time()
+    candidate_token = ""
     with _AUTH_LOCK:
-        rec = _SESSIONS.get(sid)
-        if rec and rec[1] > now:
-            return rec[0]
-        if rec:
-            _SESSIONS.pop(sid, None)
+        if sid.startswith("zs1."):
+            state = _load_session_state_locked()
+            decoded = _decode_signed_sid_locked(sid, state)
+            if decoded is None or decoded["exp"] <= now:
+                _SESSIONS.pop(sid, None)
+                return ""
+            revoked_exp = state.get("revoked_sids", {}).get(decoded["jti"])
+            if isinstance(revoked_exp, int | float) and revoked_exp > now:
+                _SESSIONS.pop(sid, None)
+                return ""
+            tok_digest = hashlib.sha256(decoded["token"].encode("utf-8")).hexdigest()
+            min_ep = max(
+                int(state.get("global_epoch", 0)),
+                int(state.get("token_epochs", {}).get(tok_digest, 0)),
+            )
+            if decoded["ep"] < min_ep:
+                _SESSIONS.pop(sid, None)
+                return ""
+            candidate_token = decoded["token"]
+        else:
+            rec = _SESSIONS.get(sid)
+            if rec and rec[1] > now:
+                return rec[0]
+            if rec:
+                _SESSIONS.pop(sid, None)
+            return ""
+
+    # Verify owner_token is still valid (instant in-memory cache hit for 600s; live probe after cold restart)
+    if candidate_token and _probe_owner_token(candidate_token):
+        return candidate_token
     return ""
+
+
+def _extract_rpk_mutation_event_id(raw_body: bytes | None) -> str:
+    if not raw_body or len(raw_body) > 65536:
+        return ""
+    try:
+        parsed = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    payload = parsed.get("payload")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            payload = None
+    if not isinstance(payload, dict):
+        return ""
+    cmd = str(payload.get("cmd") or "").strip().lower()
+    if cmd not in _RPK_MUTATION_CMDS:
+        return ""
+    ev_id = str(parsed.get("eventId") or payload.get("eventId") or payload.get("clientEventId") or "").strip()
+    return ev_id if 8 <= len(ev_id) <= 128 else ""
+
+
+def _lookup_rpk_receipt(event_id: str) -> dict[str, Any] | None:
+    if not event_id:
+        return None
+    now = time.time()
+    with _RPK_LOCK:
+        rec = _RPK_EVENT_RECEIPTS.get(event_id)
+        if rec is None:
+            return None
+        if rec[0] <= now:
+            _RPK_EVENT_RECEIPTS.pop(event_id, None)
+            return None
+        return dict(rec[1])
+
+
+def _store_rpk_receipt(event_id: str, response_obj: dict[str, Any]) -> None:
+    if not event_id:
+        return
+    now = time.time()
+    with _RPK_LOCK:
+        expired = [k for k, (exp, _) in _RPK_EVENT_RECEIPTS.items() if exp <= now]
+        for k in expired:
+            _RPK_EVENT_RECEIPTS.pop(k, None)
+        while len(_RPK_EVENT_RECEIPTS) >= RPK_DEDUP_MAX_ENTRIES:
+            oldest_key = next(iter(_RPK_EVENT_RECEIPTS))
+            _RPK_EVENT_RECEIPTS.pop(oldest_key, None)
+        cached = dict(response_obj)
+        cached["deduplicated"] = True
+        _RPK_EVENT_RECEIPTS[event_id] = (now + RPK_DEDUP_TTL_S, cached)
 
 
 class AppRoute:
@@ -2514,6 +2860,19 @@ class HubHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length > 0 else None
         if body is not None:
             headers["Content-Length"] = str(len(body))
+
+        rpk_event_id = ""
+        if (
+            app.auth_kind == "miband"
+            and self.command == "POST"
+            and path.split("?", 1)[0] == "/api/mobile/band/rpk"
+        ):
+            rpk_event_id = _extract_rpk_mutation_event_id(body)
+            cached_rpk = _lookup_rpk_receipt(rpk_event_id)
+            if cached_rpk is not None:
+                self._send_json(200, cached_rpk)
+                return
+
         rewrite_ok = app.rewrite and main
         if rewrite_ok:
             headers["Accept-Encoding"] = "identity"
@@ -2529,6 +2888,24 @@ class HubHandler(BaseHTTPRequestHandler):
 
         try:
             ctype = res.getheader("Content-Type", "")
+            if rpk_event_id and res.status == 200 and "application/json" in ctype.lower():
+                data = res.read()
+                try:
+                    parsed_rpk = json.loads(data.decode("utf-8"))
+                    if isinstance(parsed_rpk, dict) and parsed_rpk.get("ok") is True:
+                        _store_rpk_receipt(rpk_event_id, parsed_rpk)
+                except (UnicodeDecodeError, ValueError):
+                    pass
+                self.send_response(res.status, res.reason)
+                for k, v in res.getheaders():
+                    if k.lower() not in HOP:
+                        self.send_header(k, v)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(data)
+                return
+
             rewrite = rewrite_ok and any(t in ctype for t in ("text/html", "javascript", "text/css"))
             self.send_response(res.status, res.reason)
             for k, v in res.getheaders():

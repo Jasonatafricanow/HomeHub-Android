@@ -287,11 +287,15 @@ data class PendingRpkCommand(
     val packageId: String,
     val payloadJson: String,
     val enqueuedAtMs: Long,
+    val eventId: String = "",
 )
 
 /**
  * Pure-JVM offline queue for write/mutation RPK commands (`log_water`, `log_dose`, `focus_break_done`, etc.)
  * when the phone loses network temporarily while walking away from WiFi/5G.
+ *
+ * Injects a deterministic request-level `eventId` into mutation payloads so a dropped HTTP response
+ * followed by offline replay carries the exact same idempotency key and never double-applies deltas.
  */
 object BandOfflineRpkQueue {
     private val QUEUEABLE_CMDS = setOf(
@@ -309,6 +313,49 @@ object BandOfflineRpkQueue {
         return cmd in QUEUEABLE_CMDS
     }
 
+    fun computeDeterministicEventId(
+        packageId: String,
+        canonicalPayload: String,
+        timestampMs: Long,
+    ): String {
+        val seed = "${packageId.trim()}|$timestampMs|${canonicalPayload.trim()}"
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
+        val hex = StringBuilder(24)
+        for (i in 0 until 12) {
+            hex.append(String.format(Locale.US, "%02x", digest[i].toInt() and 0xFF))
+        }
+        return "rpk-$hex"
+    }
+
+    /**
+     * Ensures a queueable mutation JSON carries a stable `"eventId"` field before the first HTTP
+     * attempt or offline enqueue. Non-mutation or non-JSON payloads are returned unchanged.
+     */
+    fun prepareMutationPayload(
+        packageId: String,
+        payloadText: String,
+        nowMs: Long = System.currentTimeMillis(),
+        explicitEventId: String = "",
+    ): Pair<String, String> {
+        val trimmed = payloadText.trim()
+        val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return trimmed to ""
+        val cmd = obj.optString("cmd", "").trim().lowercase(Locale.US)
+        if (cmd !in QUEUEABLE_CMDS) {
+            val existingNonMut = obj.optString("eventId", "").trim()
+            return trimmed to existingNonMut
+        }
+        val existingId = explicitEventId.trim().ifEmpty {
+            obj.optString("eventId", "").trim().ifEmpty {
+                obj.optString("clientEventId", "").trim()
+            }
+        }
+        val eventId = existingId.ifEmpty {
+            computeDeterministicEventId(packageId, trimmed, nowMs)
+        }
+        obj.put("eventId", eventId)
+        return obj.toString() to eventId
+    }
+
     fun parse(rawJson: String?): List<PendingRpkCommand> {
         if (rawJson.isNullOrBlank()) return emptyList()
         return runCatching {
@@ -319,8 +366,15 @@ object BandOfflineRpkQueue {
                     val pkg = obj.optString("packageId", "").trim()
                     val payload = obj.optString("payloadJson", "").trim()
                     val ts = obj.optLong("enqueuedAtMs", 0L)
+                    val storedEventId = obj.optString("eventId", "").trim()
                     if (pkg.isNotEmpty() && payload.isNotEmpty()) {
-                        add(PendingRpkCommand(pkg, payload, ts))
+                        val (stampedPayload, resolvedEventId) = prepareMutationPayload(
+                            packageId = pkg,
+                            payloadText = payload,
+                            nowMs = ts,
+                            explicitEventId = storedEventId,
+                        )
+                        add(PendingRpkCommand(pkg, stampedPayload, ts, resolvedEventId))
                     }
                 }
             }
@@ -331,12 +385,14 @@ object BandOfflineRpkQueue {
         if (items.isEmpty()) return ""
         val arr = JSONArray()
         for (it in items) {
-            arr.put(
-                JSONObject()
-                    .put("packageId", it.packageId)
-                    .put("payloadJson", it.payloadJson)
-                    .put("enqueuedAtMs", it.enqueuedAtMs),
-            )
+            val itemObj = JSONObject()
+                .put("packageId", it.packageId)
+                .put("payloadJson", it.payloadJson)
+                .put("enqueuedAtMs", it.enqueuedAtMs)
+            if (it.eventId.isNotBlank()) {
+                itemObj.put("eventId", it.eventId)
+            }
+            arr.put(itemObj)
         }
         return arr.toString()
     }
@@ -348,8 +404,13 @@ object BandOfflineRpkQueue {
         nowMs: Long = System.currentTimeMillis(),
         maxItems: Int = 50,
     ): String {
+        val cleanPkg = packageId.trim()
+        val (stampedPayload, eventId) = prepareMutationPayload(cleanPkg, payloadJson, nowMs)
         val current = parse(existingJson).toMutableList()
-        current.add(PendingRpkCommand(packageId.trim(), payloadJson.trim(), nowMs))
+        if (eventId.isNotEmpty() && current.any { it.eventId == eventId }) {
+            return serialize(current)
+        }
+        current.add(PendingRpkCommand(cleanPkg, stampedPayload, nowMs, eventId))
         val trimmed = if (current.size > maxItems) current.takeLast(maxItems) else current
         return serialize(trimmed)
     }

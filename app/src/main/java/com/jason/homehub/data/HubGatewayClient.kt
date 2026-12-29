@@ -612,14 +612,25 @@ class HubGatewayClient(private val context: Context, private val prefs: HubPrefs
     suspend fun proxyBandRpk(
         packageId: String,
         payloadText: String,
+        eventId: String = "",
     ): Result<BandRpkProxyResult> = withContext(Dispatchers.IO) {
         if (!prefs.hasCredentials()) {
             return@withContext Result.failure(IllegalStateException("请先配置中枢连接"))
         }
-        val payloadVal: Any = runCatching { JSONObject(payloadText) }.getOrElse { payloadText }
+        val cleanPkg = packageId.trim()
+        val (normalizedPayload, resolvedEventId) = BandOfflineRpkQueue.prepareMutationPayload(
+            packageId = cleanPkg,
+            payloadText = payloadText,
+            explicitEventId = eventId,
+        )
+        val parsedObj = runCatching { JSONObject(normalizedPayload) }.getOrNull()
+        val payloadVal: Any = parsedObj ?: normalizedPayload
         val body = JSONObject()
-            .put("packageId", packageId.trim())
+            .put("packageId", cleanPkg)
             .put("payload", payloadVal)
+        if (resolvedEventId.isNotEmpty()) {
+            body.put("eventId", resolvedEventId)
+        }
         requestWithFailover("POST", "/_miband/api/mobile/band/rpk", body).mapCatching { raw ->
             val parsed = BandRpkProxyResult.fromJson(raw) ?: error("RPK 代理返回解析失败")
             if (!parsed.ok) error("RPK 代理接口返回异常")

@@ -540,8 +540,14 @@ class BandBridgeService : Service() {
         ref: MiWearProto.RpkAppRef,
         payloadBytes: ByteArray,
     ) {
-        val payloadText = payloadBytes.toString(Charsets.UTF_8)
-        val res = client.proxyBandRpk(ref.appId, payloadText)
+        val rawPayloadText = payloadBytes.toString(Charsets.UTF_8)
+        val enqueueTs = System.currentTimeMillis()
+        val (payloadText, eventId) = BandOfflineRpkQueue.prepareMutationPayload(
+            packageId = ref.appId,
+            payloadText = rawPayloadText,
+            nowMs = enqueueTs,
+        )
+        val res = client.proxyBandRpk(ref.appId, payloadText, eventId = eventId)
         res.onSuccess { proxy ->
             for (reply in proxy.replies) {
                 val replyRef = if (reply.packageId == ref.appId) {
@@ -558,7 +564,12 @@ class BandBridgeService : Service() {
         }.onFailure { err ->
             if (BandOfflineRpkQueue.isQueueableMutation(payloadText)) {
                 val count = rpkQueueMutex.withLock {
-                    val updated = BandOfflineRpkQueue.enqueue(prefs.bandPendingRpkJson, ref.appId, payloadText)
+                    val updated = BandOfflineRpkQueue.enqueue(
+                        prefs.bandPendingRpkJson,
+                        ref.appId,
+                        payloadText,
+                        nowMs = enqueueTs,
+                    )
                     prefs.bandPendingRpkJson = updated
                     BandOfflineRpkQueue.parse(updated).size
                 }
@@ -591,7 +602,7 @@ class BandBridgeService : Service() {
                 remaining.add(item)
                 continue
             }
-            val res = client.proxyBandRpk(item.packageId, item.payloadJson)
+            val res = client.proxyBandRpk(item.packageId, item.payloadJson, eventId = item.eventId)
             if (res.isSuccess) {
                 BandBridgeController.updateState { it.copy(rpkForwardedCount = it.rpkForwardedCount + 1) }
             } else {
